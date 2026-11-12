@@ -464,4 +464,336 @@ button {
   }
 }
 
+/* CSS da página dinâmica do inventário */
+
+
+/* ========================================
+   PÁGINA DO INVENTÁRIO
+======================================== */
+
+.inventario-container {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 36px 40px;
+  color: #171717;
+}
+
+/* Cabeçalho */
+
+.inventario-header {
+  margin-bottom: 28px;
+}
+
+.inventario-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.inventario-identificador {
+  color: #737373;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.inventario-header h1 {
+  margin: 8px 0;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.inventario-header p {
+  color: #737373;
+  font-size: 14px;
+}
+
+.inventario-status {
+  padding: 7px 13px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.inventario-status.em-andamento {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.inventario-status.finalizado {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.inventario-datas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin-top: 20px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #e5e5e5;
+  color: #737373;
+  font-size: 13px;
+}
+
+.inventario-datas strong {
+  color: #404040;
+}
+
+/* Resumo */
+
+.inventario-resumo {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  margin-bottom: 42px;
+}
+
+.resumo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+}
+
+.resumo-card span {
+  color: #737373;
+  font-size: 13px;
+}
+
+.resumo-card strong {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+/* Salas */
+
+.inventario-salas {
+  margin-top: 20px;
+}
+
+.secao-titulo {
+  margin-bottom: 30px;
+}
+
+.secao-titulo h2 {
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.secao-titulo p {
+  margin-top: 6px;
+  color: #737373;
+  font-size: 13px;
+}
+
+.predio-grupo {
+  margin-bottom: 38px;
+}
+
+.predio-titulo {
+  margin-bottom: 22px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e5e5e5;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.andar-grupo {
+  margin-bottom: 26px;
+}
+
+.andar-grupo h4 {
+  margin-bottom: 14px;
+  color: #525252;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.salas-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+/* Cartão da sala */
+
+.sala-card {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+}
+
+.sala-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  background: #fafafa;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.sala-card-header h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.sala-card-header span {
+  display: inline-block;
+  margin-top: 5px;
+  color: #737373;
+  font-size: 12px;
+}
+
+.sala-card-header .sala-recolhida {
+  margin: 0;
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: #fef3c7;
+  color: #92400e;
+  white-space: nowrap;
+}
+
+/* Equipamentos */
+
+.sala-equipamentos {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.equipamento-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid #eeeeee;
+  border-radius: 7px;
+}
+
+.equipamento-informacoes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.equipamento-informacoes strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.equipamento-informacoes span {
+  color: #737373;
+  font-size: 12px;
+}
+
+.equipamento-acoes {
+  display: flex;
+  gap: 7px;
+}
+
+.equipamento-acoes button {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: #f5f5f5;
+  color: #737373;
+  font-size: 17px;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.sala-vazia,
+.estado-vazio {
+  padding: 18px;
+  color: #737373;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Estados */
+
+.estado-pagina {
+  padding: 60px 20px;
+  color: #737373;
+  text-align: center;
+}
+
+.estado-erro {
+  margin-top: 40px;
+  padding: 28px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.estado-erro h2 {
+  margin-bottom: 8px;
+  font-size: 17px;
+}
+
+.estado-erro p {
+  font-size: 13px;
+}
+
+/* Responsividade */
+
+@media (max-width: 900px) {
+  .inventario-container {
+    padding: 28px 22px;
+  }
+
+  .salas-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .inventario-container {
+    padding: 22px 15px;
+  }
+
+  .inventario-header-top {
+    flex-direction: column;
+  }
+
+  .inventario-header h1 {
+    font-size: 24px;
+  }
+
+  .inventario-resumo {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+
+  .resumo-card {
+    padding: 17px;
+  }
+
+  .resumo-card strong {
+    font-size: 25px;
+  }
+
+  .inventario-datas {
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+
 /*  */
