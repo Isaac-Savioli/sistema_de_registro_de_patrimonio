@@ -25,6 +25,7 @@ export interface Inventario {
   data_finalizacao: string | null;
   total_equipamentos: number;
   total_salas_utilizadas: number;
+  total_salas_recolhidas: number;
   total_salas: number;
   salas: Sala[];
 }

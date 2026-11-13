@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
@@ -9,18 +10,29 @@ export async function PATCH(
     const { id } = await params;
     const salaId = Number(id);
 
-    if (!Number.isInteger(salaId) || salaId <= 0) {
+    if (!Number.isSafeInteger(salaId) || salaId <= 0) {
       return NextResponse.json(
         { erro: "Identificador de sala inválido." },
         { status: 400 }
       );
     }
 
-    const { recolhida, senha } = await request.json();
+    const body = await request.json();
+    const { recolhida, senha, inventario_id } = body;
 
     if (typeof recolhida !== "boolean") {
       return NextResponse.json(
         { erro: "Informe uma situação válida para a sala." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !Number.isSafeInteger(inventario_id) ||
+      inventario_id <= 0
+    ) {
+      return NextResponse.json(
+        { erro: "Identificador de inventário inválido." },
         { status: 400 }
       );
     }
@@ -36,13 +48,58 @@ export async function PATCH(
     }
 
     const resultado = await sql`
-      UPDATE salas
-      SET recolhida = ${recolhida}
-      WHERE id = ${salaId}
-      RETURNING id, nome, predio, andar, recolhida;
+      WITH inventario AS MATERIALIZED (
+        SELECT id
+        FROM inventarios
+        WHERE id = ${inventario_id}
+          AND status = 'em_andamento'
+        FOR UPDATE
+      ),
+
+      sala_existente AS MATERIALIZED (
+        SELECT id
+        FROM salas
+        WHERE id = ${salaId}
+      ),
+
+      atualizada AS (
+        UPDATE salas
+        SET recolhida = ${recolhida}
+        WHERE id = ${salaId}
+          AND EXISTS (
+            SELECT 1 FROM inventario
+          )
+        RETURNING id, nome, predio, andar, recolhida
+      )
+
+      SELECT
+        EXISTS (
+          SELECT 1 FROM inventario
+        ) AS inventario_ativo,
+
+        EXISTS (
+          SELECT 1 FROM sala_existente
+        ) AS sala_existe,
+
+        (
+          SELECT row_to_json(a)
+          FROM atualizada a
+        ) AS sala;
     `;
 
-    if (resultado.length === 0) {
+    const dados = resultado[0];
+
+    if (!dados.inventario_ativo) {
+      return NextResponse.json(
+        {
+          erro:
+            "Este inventário não está em andamento. Não é possível alterar a situação da sala.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (!dados.sala_existe) {
       return NextResponse.json(
         { erro: "Sala não encontrada." },
         { status: 404 }
@@ -51,7 +108,7 @@ export async function PATCH(
 
     return NextResponse.json({
       mensagem: "Situação da sala atualizada com sucesso.",
-      sala: resultado[0],
+      sala: dados.sala,
     });
   } catch (error) {
     console.error("Erro ao atualizar sala:", error);

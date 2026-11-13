@@ -88,8 +88,12 @@ export async function GET(
       ),
 
       salas_info AS (
-        SELECT
-          COUNT(*)::INTEGER AS total_salas,
+SELECT
+  COUNT(*)::INTEGER AS total_salas,
+
+  COUNT(*) FILTER (
+    WHERE s.recolhida = TRUE
+  )::INTEGER AS total_salas_recolhidas,
 
           COALESCE(
             JSON_AGG(
@@ -120,6 +124,7 @@ export async function GET(
       SELECT
         i.*,
         s.total_salas,
+        s.total_salas_recolhidas,
         s.salas
 
       FROM inventario_info i

@@ -1,5 +1,5 @@
 
-import { Inventario } from "../../types/inventario";
+import { Inventario } from "@/types/inventario";
 
 interface Props {
   inventario: Inventario;
@@ -18,6 +18,10 @@ export default function InventarioResumo({ inventario }: Props) {
     {
       titulo: "Total de salas",
       valor: inventario.total_salas,
+    },
+    {
+      titulo: "Salas recolhidas",
+      valor: inventario.total_salas_recolhidas,
     },
   ];
 

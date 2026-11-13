@@ -8,11 +8,21 @@ import { ArrowRight } from "lucide-react";
 
 interface Props {
     sala: Sala;
+    inventarioId: number;
     somenteLeitura: boolean;
+    onAtualizado: () => Promise<void>;
 }
 
-export default function SalaCard({ sala, somenteLeitura }: Props) {
+export default function SalaCard({
+    sala,
+    inventarioId,
+    somenteLeitura,
+    onAtualizado,
+}: Props) {
     const [modalAberto, setModalAberto] = useState(false);
+
+    const totalEquipamentos =
+        sala.total_equipamentos ?? sala.equipamentos?.length ?? 0;
 
     return (
         <>
@@ -22,8 +32,8 @@ export default function SalaCard({ sala, somenteLeitura }: Props) {
                         <h3>{sala.nome}</h3>
 
                         <span>
-                            {sala.total_equipamentos ?? sala.equipamentos?.length ?? 0}{" "}
-                            {(sala.total_equipamentos ?? sala.equipamentos?.length ?? 0) === 1
+                            {totalEquipamentos}{" "}
+                            {totalEquipamentos === 1
                                 ? "equipamento"
                                 : "equipamentos"}
                         </span>
@@ -48,8 +58,10 @@ export default function SalaCard({ sala, somenteLeitura }: Props) {
             {modalAberto && (
                 <ModalSala
                     sala={sala}
+                    inventarioId={inventarioId}
                     somenteLeitura={somenteLeitura}
                     onClose={() => setModalAberto(false)}
+                    onAtualizado={onAtualizado}
                 />
             )}
         </>

@@ -1,15 +1,12 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
-
 import { Inventario } from "@/types/inventario";
-
 import InventarioHeader from "@/components/inventarios/InventarioHeader";
 import InventarioResumo from "@/components/inventarios/InventarioResumo";
 import SalaCard from "@/components/inventarios/SalaCard";
-
+import ModalCadastroSala from "@/components/inventarios/ModalCadastroSala";
 
 export default function InventarioPage() {
   const params = useParams();
@@ -18,6 +15,23 @@ export default function InventarioPage() {
   const [inventario, setInventario] = useState<Inventario | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
+  const [modalCadastroAberto, setModalCadastroAberto] = useState(false);
+
+  const recarregarInventario = useCallback(async () => {
+    const resposta = await fetch(`/api/inventarios/${id}`, {
+      cache: "no-store",
+    });
+
+    const dados = await resposta.json();
+
+    if (!resposta.ok) {
+      throw new Error(
+        dados.erro || "Não foi possível atualizar o inventário."
+      );
+    }
+
+    setInventario(dados);
+  }, [id]);
 
   useEffect(() => {
     let ativo = true;
@@ -27,7 +41,9 @@ export default function InventarioPage() {
         setCarregando(true);
         setErro("");
 
-        const resposta = await fetch(`/api/inventarios/${id}`);
+        const resposta = await fetch(`/api/inventarios/${id}`, {
+          cache: "no-store",
+        });
 
         const dados = await resposta.json();
 
@@ -61,6 +77,28 @@ export default function InventarioPage() {
       ativo = false;
     };
   }, [id]);
+
+  async function finalizarInventario() {
+    const resposta = await fetch(`/api/inventarios/${id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        finalizar: true,
+      }),
+    });
+
+    const dados = await resposta.json();
+
+    if (!resposta.ok) {
+      throw new Error(
+        dados.erro || "Não foi possível finalizar o inventário."
+      );
+    }
+
+    await recarregarInventario();
+  }
 
   if (carregando) {
     return (
@@ -96,12 +134,17 @@ export default function InventarioPage() {
   }, {});
 
   const predios = Object.entries(grupos).sort(
-    ([a], [b]) => a.localeCompare(b, "pt-BR", { numeric: true })
+    ([a], [b]) =>
+      a.localeCompare(b, "pt-BR", { numeric: true })
   );
 
   return (
     <main className="inventario-container">
-      <InventarioHeader inventario={inventario} />
+      <InventarioHeader
+        inventario={inventario}
+        onAdicionarSala={() => setModalCadastroAberto(true)}
+        onFinalizar={finalizarInventario}
+      />
 
       <InventarioResumo inventario={inventario} />
 
@@ -129,7 +172,9 @@ export default function InventarioPage() {
                 <h3 className="predio-titulo">{nomePredio}</h3>
 
                 {Object.entries(andares)
-                  .sort(([a], [b]) => Number(a) - Number(b))
+                  .sort(
+                    ([a], [b]) => Number(a) - Number(b)
+                  )
                   .map(([andar, salasDoAndar]) => (
                     <section
                       className="andar-grupo"
@@ -146,9 +191,11 @@ export default function InventarioPage() {
                           <SalaCard
                             key={sala.id}
                             sala={sala}
+                            inventarioId={inventario.id}
                             somenteLeitura={
                               inventario.status === "finalizado"
                             }
+                            onAtualizado={recarregarInventario}
                           />
                         ))}
                       </div>
@@ -159,6 +206,14 @@ export default function InventarioPage() {
           })
         )}
       </section>
+
+      {modalCadastroAberto && (
+        <ModalCadastroSala
+          inventarioId={inventario.id}
+          onClose={() => setModalCadastroAberto(false)}
+          onSave={recarregarInventario}
+        />
+      )}
     </main>
   );
 }
