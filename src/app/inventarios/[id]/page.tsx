@@ -10,6 +10,7 @@ import InventarioHeader from "@/components/inventarios/InventarioHeader";
 import InventarioResumo from "@/components/inventarios/InventarioResumo";
 import SalaCard from "@/components/inventarios/SalaCard";
 
+
 export default function InventarioPage() {
   const params = useParams();
   const id = params.id as string;

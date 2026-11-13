@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { X, RefreshCw, PlusCircleIcon} from "lucide-react";
 
 type Inventario = {
   id: number;
@@ -216,7 +217,7 @@ export default function Home() {
             setSucesso("");
           }}
         >
-          <span>+</span>
+          <span><PlusCircleIcon size={20} /></span>
           Novo inventário
         </button>
       </header>
@@ -277,7 +278,7 @@ export default function Home() {
               type="button"
               aria-label="Fechar formulário"
             >
-              ×
+              <X size={18} />
             </button>
           </div>
 
