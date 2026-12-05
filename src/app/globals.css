@@ -209,8 +209,8 @@ mark {
 /* Rodapé */
 
 .rodape {
-  border-top: 1px solid var(--borda);
-  background: var(--superficie);
+  background: #09090b;
+  color: #fff;
 }
 
 .rodape-conteudo {
@@ -222,7 +222,7 @@ mark {
   max-width: var(--largura);
   margin: 0 auto;
   padding: 20px 32px;
-  color: var(--texto-3);
+  color: #fff;
   font-size: 13px;
 }
 

@@ -13,7 +13,7 @@ export default function Navbar() {
           <span className="navbar-logo" aria-hidden>
             <Boxes size={18} strokeWidth={2.2} />
           </span>
-          Patrimônio
+          Sistema de Patrimônio
         </Link>
 
         <nav aria-label="Principal">
