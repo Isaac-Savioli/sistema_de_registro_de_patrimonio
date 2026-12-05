@@ -1,121 +1,90 @@
-
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { lerCorpo, lerId, respostaErro, validarSenha } from "@/lib/api";
 
+/*
+ * PATCH: recolher ou reabrir a sala dentro de um inventário em andamento.
+ * Corpo: { recolhida: boolean, inventario_id: number, senha: string }
+ */
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: RouteContext<"/api/salas/[id]">
 ) {
   try {
-    const { id } = await params;
-    const salaId = Number(id);
+    const salaId = lerId((await params).id);
 
-    if (!Number.isSafeInteger(salaId) || salaId <= 0) {
-      return NextResponse.json(
-        { erro: "Identificador de sala inválido." },
-        { status: 400 }
-      );
+    if (!salaId) {
+      return respostaErro("Identificador de sala inválido.", 400);
     }
 
-    const body = await request.json();
-    const { recolhida, senha, inventario_id } = body;
+    const corpo = await lerCorpo(request);
+    const recolhida = corpo?.recolhida;
+    const inventarioId = lerId(corpo?.inventario_id);
 
     if (typeof recolhida !== "boolean") {
-      return NextResponse.json(
-        { erro: "Informe uma situação válida para a sala." },
-        { status: 400 }
-      );
+      return respostaErro("Informe uma situação válida para a sala.", 400);
     }
 
-    if (
-      !Number.isSafeInteger(inventario_id) ||
-      inventario_id <= 0
-    ) {
-      return NextResponse.json(
-        { erro: "Identificador de inventário inválido." },
-        { status: 400 }
-      );
+    if (!inventarioId) {
+      return respostaErro("Identificador de inventário inválido.", 400);
     }
 
-    if (
-      !process.env.UPDATE_PASSWORD ||
-      senha !== process.env.UPDATE_PASSWORD
-    ) {
-      return NextResponse.json(
-        { erro: "Senha administrativa incorreta." },
-        { status: 401 }
-      );
-    }
+    const erroSenha = validarSenha(corpo?.senha, "UPDATE_PASSWORD");
+    if (erroSenha) return erroSenha;
 
-    const resultado = await sql`
+    // O lock no inventário serializa recolhimento e cadastros concorrentes.
+    const [dados] = await sql`
       WITH inventario AS MATERIALIZED (
         SELECT id
         FROM inventarios
-        WHERE id = ${inventario_id}
-          AND status = 'em_andamento'
+        WHERE id = ${inventarioId} AND status = 'em_andamento'
         FOR UPDATE
       ),
-
-      sala_existente AS MATERIALIZED (
-        SELECT id
-        FROM salas
-        WHERE id = ${salaId}
+      sala AS MATERIALIZED (
+        SELECT id, nome, predio, andar FROM salas WHERE id = ${salaId}
       ),
-
-      atualizada AS (
-        UPDATE salas
-        SET recolhida = ${recolhida}
-        WHERE id = ${salaId}
-          AND EXISTS (
-            SELECT 1 FROM inventario
-          )
-        RETURNING id, nome, predio, andar, recolhida
+      recolhimento AS (
+        INSERT INTO inventario_salas_recolhidas (inventario_id, sala_id)
+        SELECT i.id, s.id
+        FROM inventario i CROSS JOIN sala s
+        WHERE ${recolhida}
+        ON CONFLICT (inventario_id, sala_id) DO NOTHING
+        RETURNING recolhida_em
+      ),
+      reabertura AS (
+        DELETE FROM inventario_salas_recolhidas rec
+        USING inventario i, sala s
+        WHERE NOT ${recolhida}
+          AND rec.inventario_id = i.id
+          AND rec.sala_id = s.id
+        RETURNING rec.sala_id
       )
-
       SELECT
-        EXISTS (
-          SELECT 1 FROM inventario
-        ) AS inventario_ativo,
-
-        EXISTS (
-          SELECT 1 FROM sala_existente
-        ) AS sala_existe,
-
-        (
-          SELECT row_to_json(a)
-          FROM atualizada a
-        ) AS sala;
+        EXISTS (SELECT 1 FROM inventario) AS inventario_ativo,
+        (SELECT row_to_json(s) FROM sala s) AS sala,
+        (SELECT recolhida_em FROM recolhimento) AS recolhida_em;
     `;
 
-    const dados = resultado[0];
-
     if (!dados.inventario_ativo) {
-      return NextResponse.json(
-        {
-          erro:
-            "Este inventário não está em andamento. Não é possível alterar a situação da sala.",
-        },
-        { status: 409 }
+      return respostaErro(
+        "Este inventário não está em andamento. Não é possível alterar a situação da sala.",
+        409
       );
     }
 
-    if (!dados.sala_existe) {
-      return NextResponse.json(
-        { erro: "Sala não encontrada." },
-        { status: 404 }
-      );
+    if (!dados.sala) {
+      return respostaErro("Sala não encontrada.", 404);
     }
 
     return NextResponse.json({
-      mensagem: "Situação da sala atualizada com sucesso.",
-      sala: dados.sala,
+      mensagem: recolhida
+        ? "Sala recolhida com sucesso."
+        : "Sala reaberta com sucesso.",
+      sala: { ...dados.sala, recolhida, recolhida_em: dados.recolhida_em },
     });
   } catch (error) {
     console.error("Erro ao atualizar sala:", error);
-
-    return NextResponse.json(
-      { erro: "Não foi possível atualizar a sala." },
-      { status: 500 }
-    );
+    return respostaErro("Não foi possível atualizar a sala.", 500);
   }
 }

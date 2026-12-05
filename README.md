@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sistema de Verificação de Patrimônio
 
-## Getting Started
+Aplicação Next.js para conduzir inventários patrimoniais: abrir salas, conferir e cadastrar equipamentos (com leitura de código de barras/QR Code pela câmera), recolher salas, fechar/reabrir inventários e exportar planilhas.
 
-First, run the development server:
+## Primeiros passos
 
 ```bash
+npm install          # também copia o leitor de códigos (WASM) para public/wasm
+npm run db:migrate   # aplica database/migrations no banco do .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Variáveis em `.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variável          | Uso                                                        |
+| ----------------- | ---------------------------------------------------------- |
+| `DATABASE_URL`    | Conexão com o PostgreSQL (Neon)                            |
+| `UPDATE_PASSWORD` | Editar equipamentos, recolher/reabrir salas, reabrir inventário |
+| `DELETE_PASSWORD` | Excluir equipamentos                                       |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Banco de dados
 
-## Learn More
+As migrações em `database/migrations` são idempotentes e executadas em ordem por `npm run db:migrate`.
 
-To learn more about Next.js, take a look at the following resources:
+- **Recolhimento por inventário**: a tabela `inventario_salas_recolhidas` guarda quais salas cada inventário já recolheu. O catálogo de salas é compartilhado; a coluna legada `salas.recolhida` não é mais usada.
+- **Busca**: índices GIN trigram (`pg_trgm`) em nome, patrimônio e número de série aceleram buscas por trecho (`ILIKE '%termo%'`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Leitura de códigos pela câmera
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Usa a Barcode Detection API nativa quando disponível e, nos demais navegadores, o ponyfill `barcode-detector` (ZXing em WebAssembly), servido localmente de `/wasm`. A câmera só funciona em contexto seguro (HTTPS ou `localhost`).
 
-## Deploy on Vercel
+## API
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Método | Rota                                 | Descrição                                      |
+| ------ | ------------------------------------ | ---------------------------------------------- |
+| GET    | `/api/inventarios`                   | Lista inventários com totais                   |
+| POST   | `/api/inventarios`                   | Cria inventário                                |
+| GET    | `/api/inventarios/:id`               | Inventário completo (salas e equipamentos)     |
+| PATCH  | `/api/inventarios/:id`               | Edita, finaliza (`finalizar`) ou reabre (`reabrir` + senha) |
+| GET    | `/api/inventarios/:id/busca`         | Busca: `q` (mín. 2 caracteres) e `campo` = `todos`, `nome`, `patrimonio` ou `serie` |
+| GET    | `/api/inventarios/:id/exportar`      | Planilha `.xlsx` (Equipamentos, Salas, Resumo) |
+| POST   | `/api/registros`                     | Cadastra equipamentos em uma sala              |
+| PUT    | `/api/registros/:id`                 | Edita equipamento (senha)                      |
+| DELETE | `/api/registros/:id`                 | Exclui equipamento (senha)                     |
+| POST   | `/api/salas`                         | Cadastra sala                                  |
+| PATCH  | `/api/salas/:id`                     | Recolhe ou reabre a sala em um inventário (senha) |

@@ -1,234 +1,145 @@
-
 "use client";
 
-import { useState } from "react";
-import { Equipamento } from "@/types/inventario";
-import { X, LoaderCircle, CheckCircle2, XCircleIcon} from "lucide-react";
+import { useId, useState, type SubmitEvent } from "react";
+import Modal from "@/components/ui/Modal";
+import CampoCodigo from "@/components/ui/CampoCodigo";
+import { mensagemErro, requisitar } from "@/lib/requisicao";
+import type { Equipamento } from "@/types/inventario";
 
 interface Props {
-    equipamento: Equipamento;
-    onClose: () => void;
-    onSave: (equipamento: Equipamento) => void;
+  equipamento: Equipamento;
+  onFechar: () => void;
+  onSalvo: () => Promise<void>;
 }
 
-type StatusSalvamento = "idle" | "loading" | "success" | "error";
+export default function ModalEquipamento({ equipamento, onFechar, onSalvo }: Props) {
+  const id = useId();
+  const [nome, setNome] = useState(equipamento.nome_equipamento);
+  const [patrimonio, setPatrimonio] = useState(equipamento.numero_patrimonio);
+  const [serie, setSerie] = useState(equipamento.numero_serie ?? "");
+  const [senha, setSenha] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState("");
 
-export default function ModalEquipamento({
-    equipamento,
-    onClose,
-    onSave,
-}: Props) {
-    const [nome, setNome] = useState(equipamento.nome_equipamento);
-    const [patrimonio, setPatrimonio] = useState(
-        equipamento.numero_patrimonio
-    );
-    const [senha, setSenha] = useState("");
-    const [carregando, setCarregando] = useState(false);
-    const [erro, setErro] = useState("");
-    const [status, setStatus] = useState<StatusSalvamento>("idle");
+  async function salvar(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
 
-    async function salvar() {
-        setErro("");
-
-        if (!nome.trim() || !patrimonio.trim() || !senha.trim()) {
-            setErro("Preencha todos os campos.");
-            return;
-        }
-
-        try {
-            setCarregando(true);
-            setStatus("loading");
-
-            const resposta = await fetch(`/api/registros/${equipamento.id}`, {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    nome_equipamento: nome.trim(),
-                    numero_patrimonio: patrimonio.trim(),
-                    senha,
-                }),
-            });
-
-            const dados = await resposta.json();
-
-            if (!resposta.ok) {
-                throw new Error(
-                    dados.erro || "Não foi possível atualizar o equipamento."
-                );
-            }
-
-            // Exibe a confirmação de sucesso.
-            setStatus("success");
-
-            // Mantém a confirmação visível por 1 segundo.
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-
-            onSave({
-                ...equipamento,
-                nome_equipamento: nome.trim(),
-                numero_patrimonio: patrimonio.trim(),
-                atualizado_em: new Date().toISOString(),
-            });
-
-        } catch (error) {
-            setErro(
-                error instanceof Error
-                    ? error.message
-                    : "Ocorreu um erro inesperado."
-            );
-            setStatus("error");
-
-            // Mantém o popup de erro visível por 3 segundos.
-            await new Promise((resolve) => setTimeout(resolve, 3000));
-
-            setStatus("idle");
-        } finally {
-            setCarregando(false);
-        }
+    if (!nome.trim() || !patrimonio.trim()) {
+      setErro("Informe o nome e o número de patrimônio.");
+      return;
     }
 
-    return (
-        <div
-            className="modal-sala-overlay modal-equipamento-overlay"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget && !carregando) {
-                    onClose();
-                }
-            }}
-        >
-            <section
-                className="modal-equipamento"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="modal-equipamento-titulo"
-            >
-                <header className="modal-equipamento-header">
-                    <div>
-                        <span className="modal-sala-identificador">
-                            GERENCIAMENTO DE PATRIMÔNIO
-                        </span>
+    if (!senha.trim()) {
+      setErro("Informe a senha administrativa.");
+      return;
+    }
 
-                        <h2 id="modal-equipamento-titulo">
-                            Editar equipamento
-                        </h2>
-                    </div>
+    try {
+      setCarregando(true);
+      setErro("");
 
-                    <button
-                        type="button"
-                        className="modal-sala-fechar"
-                        onClick={onClose}
-                        disabled={carregando}
-                        aria-label="Fechar modal"
-                    >
-                        <X size={18} />
-                    </button>
-                </header>
+      await requisitar(`/api/registros/${equipamento.id}`, {
+        method: "PUT",
+        json: {
+          nome_equipamento: nome,
+          numero_patrimonio: patrimonio,
+          numero_serie: serie,
+          senha,
+        },
+      });
 
-                <div className="modal-equipamento-form">
-                    <label htmlFor="nome-equipamento">
-                        Nome do equipamento
-                    </label>
+      await onSalvo();
+      onFechar();
+    } catch (error) {
+      setErro(mensagemErro(error, "Não foi possível salvar as alterações."));
+      setCarregando(false);
+    }
+  }
 
-                    <input
-                        id="nome-equipamento"
-                        type="text"
-                        maxLength={120}
-                        value={nome}
-                        onChange={(event) => setNome(event.target.value)}
-                        placeholder="Ex.: Computador Dell"
-                        disabled={carregando}
-                    />
-
-                    <label htmlFor="numero-patrimonio">
-                        Número de patrimônio
-                    </label>
-
-                    <input
-                        id="numero-patrimonio"
-                        type="text"
-                        maxLength={80}
-                        value={patrimonio}
-                        onChange={(event) => setPatrimonio(event.target.value)}
-                        placeholder="Ex.: PAT-001"
-                        disabled={carregando}
-                    />
-
-                    <label htmlFor="senha-administrativa">
-                        Senha administrativa
-                    </label>
-
-                    <input
-                        id="senha-administrativa"
-                        type="password"
-                        value={senha}
-                        onChange={(event) => setSenha(event.target.value)}
-                        placeholder="Digite a senha administrativa"
-                        autoComplete="current-password"
-                        disabled={carregando}
-                    />
-
-                    {erro && (
-                        <div className="modal-equipamento-erro" role="alert">
-                            {erro}
-                        </div>
-                    )}
-                </div>
-
-                <footer className="modal-equipamento-footer">
-                    <button
-                        type="button"
-                        className="btn-modal-cancelar"
-                        onClick={onClose}
-                        disabled={carregando}
-                    >
-                        Cancelar
-                    </button>
-
-                    <button
-                        type="button"
-                        className="btn-modal-salvar"
-                        onClick={salvar}
-                        disabled={carregando}
-                    >
-                        {carregando ? "Salvando..." : "Salvar alterações"}
-                    </button>
-                </footer>
-
-                {/* Popup de feedback */}
-                {status !== "idle" && (
-                    <div
-                        className={`popup-salvamento popup-${status}`}
-                        role={status === "error" ? "alert" : "status"}
-                        aria-live={status === "error" ? "assertive" : "polite"}
-                    >
-                        {status === "loading" && (
-                            <>
-                                <LoaderCircle
-                                    className="popup-spinner"
-                                    size={22}
-                                />
-                                <span>Salvando alterações...</span>
-                            </>
-                        )}
-
-                        {status === "success" && (
-                            <>
-                                <CheckCircle2 size={22} />
-                                <span>Alterações salvas com sucesso!</span>
-                            </>
-                        )}
-
-                        {status === "error" && (
-                            <>
-                                <XCircleIcon size={22} />
-                                <span>Não foi possível salvar as alterações.</span>
-                            </>
-                        )}
-                    </div>
-                )}
-            </section>
+  return (
+    <Modal
+      tamanho="sm"
+      rotulo="Equipamento"
+      titulo="Editar equipamento"
+      bloqueado={carregando}
+      onFechar={onFechar}
+      rodape={
+        <>
+          <button
+            type="button"
+            className="btn btn-secundario"
+            onClick={onFechar}
+            disabled={carregando}
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form={`${id}-form`}
+            className="btn btn-primario"
+            disabled={carregando}
+          >
+            {carregando ? "Salvando…" : "Salvar alterações"}
+          </button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="pilha" onSubmit={salvar} noValidate>
+        <div className="campo">
+          <label htmlFor={`${id}-nome`} className="campo-rotulo">
+            Nome do equipamento
+          </label>
+          <input
+            id={`${id}-nome`}
+            type="text"
+            className="entrada"
+            value={nome}
+            onChange={(event) => setNome(event.target.value)}
+            maxLength={120}
+            disabled={carregando}
+            required
+          />
         </div>
-    );
+
+        <CampoCodigo
+          id={`${id}-patrimonio`}
+          rotulo="Nº de patrimônio"
+          valor={patrimonio}
+          onChange={setPatrimonio}
+          disabled={carregando}
+        />
+
+        <CampoCodigo
+          id={`${id}-serie`}
+          rotulo="Nº de série"
+          valor={serie}
+          onChange={setSerie}
+          disabled={carregando}
+          opcional
+        />
+
+        <div className="campo campo-separado">
+          <label htmlFor={`${id}-senha`} className="campo-rotulo">
+            Senha administrativa
+          </label>
+          <input
+            id={`${id}-senha`}
+            type="password"
+            className="entrada"
+            value={senha}
+            onChange={(event) => setSenha(event.target.value)}
+            autoComplete="current-password"
+            disabled={carregando}
+            required
+          />
+        </div>
+
+        {erro && (
+          <p className="alerta alerta-erro" role="alert">
+            {erro}
+          </p>
+        )}
+      </form>
+    </Modal>
+  );
 }

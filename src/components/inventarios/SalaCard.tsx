@@ -1,69 +1,31 @@
-
-"use client";
-
-import { useState } from "react";
-import { Sala } from "@/types/inventario";
-import ModalSala from "./ModalSala";
-import { ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { plural } from "@/lib/formatacao";
+import type { Sala } from "@/types/inventario";
 
 interface Props {
-    sala: Sala;
-    inventarioId: number;
-    somenteLeitura: boolean;
-    onAtualizado: () => Promise<void>;
+  sala: Sala;
+  onAbrir: () => void;
 }
 
-export default function SalaCard({
-    sala,
-    inventarioId,
-    somenteLeitura,
-    onAtualizado,
-}: Props) {
-    const [modalAberto, setModalAberto] = useState(false);
+export default function SalaCard({ sala, onAbrir }: Props) {
+  return (
+    <button
+      type="button"
+      className={`sala-card${sala.recolhida ? " recolhida" : ""}`}
+      onClick={onAbrir}
+    >
+      <span className="sala-card-info">
+        <span className="sala-card-nome">{sala.nome}</span>
+        <span className="sala-card-detalhe">
+          {plural(sala.total_equipamentos, "equipamento", "equipamentos")}
+        </span>
+      </span>
 
-    const totalEquipamentos =
-        sala.total_equipamentos ?? sala.equipamentos?.length ?? 0;
+      <span className={`selo ${sala.recolhida ? "selo-sucesso" : "selo-neutro"}`}>
+        {sala.recolhida ? "Recolhida" : "Pendente"}
+      </span>
 
-    return (
-        <>
-            <article className="sala-card">
-                <div className="sala-card-header">
-                    <div className="sala-informacoes">
-                        <h3>{sala.nome}</h3>
-
-                        <span>
-                            {totalEquipamentos}{" "}
-                            {totalEquipamentos === 1
-                                ? "equipamento"
-                                : "equipamentos"}
-                        </span>
-                    </div>
-
-                    <div className="sala-header-acoes">
-                        {sala.recolhida && (
-                            <span className="sala-recolhida">Recolhida</span>
-                        )}
-
-                        <button
-                            type="button"
-                            className="btn-ver-sala"
-                            onClick={() => setModalAberto(true)}
-                        >
-                            Ver Sala <ArrowRight size={16} strokeWidth={2} />
-                        </button>
-                    </div>
-                </div>
-            </article>
-
-            {modalAberto && (
-                <ModalSala
-                    sala={sala}
-                    inventarioId={inventarioId}
-                    somenteLeitura={somenteLeitura}
-                    onClose={() => setModalAberto(false)}
-                    onAtualizado={onAtualizado}
-                />
-            )}
-        </>
-    );
+      <ChevronRight size={18} className="sala-card-seta" aria-hidden />
+    </button>
+  );
 }

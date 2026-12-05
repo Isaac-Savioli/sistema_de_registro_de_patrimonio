@@ -1,37 +1,42 @@
-import "@/app/globals.css";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Boxes } from "lucide-react";
+import NavLink from "./NavLink";
 
-const navLinks = [
-    {
-        label: "Início", href: "/",
-    },
-    {
-        label: "Inventários", href: "/inventarios",
-    },
-];
+const LINKS = [{ rotulo: "Inventários", href: "/", prefixos: ["/inventarios"] }];
 
 export default function Navbar() {
-    return (
-        <header className="navbar">
-            <div className="navbar-container">
-                <Link href="/" className="navbar-logo">
-                    <Boxes size={23} strokeWidth={2} />
-                    <span>Patrimônio</span>
-                </Link>
+  return (
+    <header className="navbar">
+      <div className="navbar-conteudo">
+        <Link href="/" className="navbar-marca">
+          <span className="navbar-logo" aria-hidden>
+            <Boxes size={18} strokeWidth={2.2} />
+          </span>
+          Patrimônio
+        </Link>
 
-                <nav className="navbar-links">
-                    {navLinks.map((link) => (
-                        <Link
-                            key={link.href}
-                            href={link.href}
-                            className="navbar-link"
-                        >
-                            {link.label}
-                        </Link>
-                    ))}
-                </nav>
-            </div>
-        </header>
-    );
+        <nav aria-label="Principal">
+          <ul className="navbar-links">
+            {LINKS.map((link) => (
+              <li key={link.href}>
+                {/* Só o estado "ativo" depende da URL: o resto é estático. */}
+                <Suspense
+                  fallback={
+                    <Link href={link.href} className="navbar-link">
+                      {link.rotulo}
+                    </Link>
+                  }
+                >
+                  <NavLink href={link.href} prefixos={link.prefixos}>
+                    {link.rotulo}
+                  </NavLink>
+                </Suspense>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </header>
+  );
 }

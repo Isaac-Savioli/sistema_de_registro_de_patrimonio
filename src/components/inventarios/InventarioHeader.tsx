@@ -2,227 +2,147 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, X, Lock } from "lucide-react";
-import { Inventario } from "@/types/inventario";
+import { ArrowLeft, FileSpreadsheet, Lock, LockOpen, Plus } from "lucide-react";
+import ConfirmacaoSenha from "@/components/ui/ConfirmacaoSenha";
+import { useToast } from "@/components/ui/Toast";
+import ModalFinalizarInventario from "./ModalFinalizarInventario";
+import { codigoInventario, formatarData, formatarDataHora } from "@/lib/formatacao";
+import { requisitar } from "@/lib/requisicao";
+import type { Inventario } from "@/types/inventario";
 
 interface Props {
-    inventario: Inventario;
-    onAdicionarSala: () => void;
-    onFinalizar: () => Promise<void>;
+  inventario: Inventario;
+  onAdicionarSala: () => void;
+  onAtualizado: () => Promise<void>;
 }
 
 export default function InventarioHeader({
-    inventario,
-    onAdicionarSala,
-    onFinalizar,
+  inventario,
+  onAdicionarSala,
+  onAtualizado,
 }: Props) {
-    const finalizado = inventario.status === "finalizado";
+  const notificar = useToast();
+  const [dialogo, setDialogo] = useState<"finalizar" | "reabrir" | null>(null);
+  const finalizado = inventario.status === "finalizado";
 
-    const [etapaConfirmacao, setEtapaConfirmacao] = useState(0);
-    const [carregando, setCarregando] = useState(false);
-    const [erro, setErro] = useState("");
+  async function reabrir(senha: string) {
+    await requisitar(`/api/inventarios/${inventario.id}`, {
+      method: "PATCH",
+      json: { reabrir: true, senha },
+    });
+    await onAtualizado();
+    notificar("Inventário reaberto. As alterações estão liberadas.");
+  }
 
-    const formatarData = (data: string | null) => {
-        if (!data) return "Não finalizado";
-        return new Date(data).toLocaleDateString("pt-BR");
-    };
+  return (
+    <>
+      <header className="pagina-cabecalho">
+        <Link href="/" className="voltar">
+          <ArrowLeft size={16} aria-hidden />
+          Inventários
+        </Link>
 
-    async function confirmarFinalizacao() {
-        try {
-            setCarregando(true);
-            setErro("");
+        <div className="pagina-cabecalho-linha">
+          <div className="pagina-cabecalho-texto">
+            <span className="sobretitulo">
+              Inventário {codigoInventario(inventario.id)}
+            </span>
 
-            await onFinalizar();
+            <div className="titulo-com-selo">
+              <h1 className="pagina-titulo">{inventario.nome}</h1>
+              <span className={`selo ${finalizado ? "selo-neutro" : "selo-sucesso"}`}>
+                {finalizado ? "Finalizado" : "Em andamento"}
+              </span>
+            </div>
 
-            setEtapaConfirmacao(0);
-        } catch (error) {
-            setErro(
-                error instanceof Error
-                    ? error.message
-                    : "Não foi possível finalizar o inventário."
-            );
-        } finally {
-            setCarregando(false);
-        }
-    }
-
-    return (
-        <>
-            <header className="inventario-header">
-                <div className="inventario-acoes-topo">
-                    <Link href="/" className="btn-voltar-inventario">
-                        <ArrowLeft size={17} />
-                        Voltar
-                    </Link>
-
-                    {!finalizado && (
-                        <div className="inventario-acoes-direita">
-                            <button
-                                type="button"
-                                className="btn-adicionar-sala"
-                                onClick={onAdicionarSala}
-                            >
-                                <Plus size={18} />
-                                Adicionar Sala
-                            </button>
-
-                            <button
-                                type="button"
-                                className="btn-finalizar-inventario"
-                                onClick={() => {
-                                    setErro("");
-                                    setEtapaConfirmacao(1);
-                                }}
-                            >
-                                <Lock size={17} />
-                                Fechar Inventário
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                <div className="inventario-header-top">
-                    <div>
-                        <span className="inventario-identificador">
-                            INVENTÁRIO #{inventario.id}
-                        </span>
-
-                        <h1>{inventario.nome}</h1>
-
-                        <p>
-                            {inventario.descricao || "Nenhuma descrição informada."}
-                        </p>
-                    </div>
-
-                    <span
-                        className={`inventario-status ${finalizado ? "finalizado" : "em-andamento"
-                            }`}
-                    >
-                        {finalizado ? "Finalizado" : "Em andamento"}
-                    </span>
-                </div>
-
-                <div className="inventario-datas">
-                    <span>
-                        Criado em:{" "}
-                        <strong>{formatarData(inventario.data_criacao)}</strong>
-                    </span>
-
-                    {finalizado && (
-                        <span>
-                            Finalizado em:{" "}
-                            <strong>{formatarData(inventario.data_finalizacao)}</strong>
-                        </span>
-                    )}
-                </div>
-            </header>
-
-            {etapaConfirmacao > 0 && (
-                <div className="confirmacao-overlay">
-                    <section
-                        className="confirmacao-modal"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="confirmacao-titulo"
-                    >
-                        <button
-                            type="button"
-                            className="confirmacao-fechar"
-                            onClick={() => setEtapaConfirmacao(0)}
-                            disabled={carregando}
-                            aria-label="Fechar"
-                        >
-                            <X size={19} />
-                        </button>
-
-                        {etapaConfirmacao === 1 ? (
-                            <>
-                                <div className="confirmacao-icone">
-                                    <Lock size={24} />
-                                </div>
-
-                                <h2 id="confirmacao-titulo">
-                                    Fechar este inventário?
-                                </h2>
-
-                                <p>
-                                    Ao fechar o inventário, todos os registros ficarão
-                                    disponíveis apenas para consulta.
-                                </p>
-
-                                <p>
-                                    Não será possível cadastrar, editar ou excluir
-                                    equipamentos neste inventário.
-                                </p>
-
-                                <div className="confirmacao-acoes">
-                                    <button
-                                        type="button"
-                                        className="confirmacao-cancelar"
-                                        onClick={() => setEtapaConfirmacao(0)}
-                                    >
-                                        Cancelar
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className="confirmacao-continuar"
-                                        onClick={() => setEtapaConfirmacao(2)}
-                                    >
-                                        Continuar
-                                    </button>
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <div className="confirmacao-icone">
-                                    <Lock size={24} />
-                                </div>
-
-                                <h2 id="confirmacao-titulo">
-                                    Confirmação final
-                                </h2>
-
-                                <p>
-                                    Tem certeza de que deseja finalizar o inventário{" "}
-                                    <strong>{inventario.nome}</strong>?
-                                </p>
-
-                                <p>
-                                    Esta operação é permanente e não poderá ser desfeita
-                                    pelo sistema.
-                                </p>
-
-                                {erro && (
-                                    <div className="confirmacao-erro" role="alert">
-                                        {erro}
-                                    </div>
-                                )}
-
-                                <div className="confirmacao-acoes">
-                                    <button
-                                        type="button"
-                                        className="confirmacao-cancelar"
-                                        onClick={() => setEtapaConfirmacao(1)}
-                                        disabled={carregando}
-                                    >
-                                        Voltar
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className="confirmacao-perigo"
-                                        onClick={confirmarFinalizacao}
-                                        disabled={carregando}
-                                    >
-                                        {carregando ? "Finalizando..." : "Sim, fechar inventário"}
-                                    </button>
-                                </div>
-                            </>
-                        )}
-                    </section>
-                </div>
+            {inventario.descricao && (
+              <p className="pagina-descricao">{inventario.descricao}</p>
             )}
-        </>
-    );
+
+            <p className="meta">
+              Criado em {formatarData(inventario.data_criacao)}
+              {finalizado && <> · Finalizado em {formatarData(inventario.data_finalizacao)}</>}
+            </p>
+          </div>
+
+          <div className="pagina-acoes">
+            <a
+              href={`/api/inventarios/${inventario.id}/exportar`}
+              className="btn btn-secundario"
+              download
+            >
+              <FileSpreadsheet size={17} aria-hidden />
+              Exportar planilha
+            </a>
+
+            {finalizado ? (
+              <button
+                type="button"
+                className="btn btn-primario"
+                onClick={() => setDialogo("reabrir")}
+              >
+                <LockOpen size={17} aria-hidden />
+                Reabrir inventário
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secundario"
+                  onClick={onAdicionarSala}
+                >
+                  <Plus size={17} aria-hidden />
+                  Adicionar sala
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-perigo-contorno"
+                  onClick={() => setDialogo("finalizar")}
+                >
+                  <Lock size={17} aria-hidden />
+                  Fechar inventário
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {finalizado && (
+          <p className="alerta alerta-info">
+            <Lock size={16} aria-hidden />
+            Inventário fechado em {formatarDataHora(inventario.data_finalizacao)}.
+            Os registros estão disponíveis somente para consulta e exportação.
+          </p>
+        )}
+      </header>
+
+      {dialogo === "finalizar" && (
+        <ModalFinalizarInventario
+          inventario={inventario}
+          onFechar={() => setDialogo(null)}
+          onFinalizado={async () => {
+            await onAtualizado();
+            notificar("Inventário fechado com sucesso.");
+          }}
+        />
+      )}
+
+      {dialogo === "reabrir" && (
+        <ConfirmacaoSenha
+          titulo="Reabrir inventário?"
+          descricao={
+            <>
+              <strong>{inventario.nome}</strong> voltará a ficar em andamento e
+              permitirá cadastrar, editar e excluir equipamentos novamente.
+            </>
+          }
+          textoConfirmar="Reabrir inventário"
+          textoProcessando="Reabrindo…"
+          onConfirmar={reabrir}
+          onFechar={() => setDialogo(null)}
+        />
+      )}
+    </>
+  );
 }

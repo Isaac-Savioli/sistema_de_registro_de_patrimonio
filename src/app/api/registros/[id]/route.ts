@@ -1,404 +1,220 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import {
+  lerCorpo,
+  lerId,
+  respostaErro,
+  textoObrigatorio,
+  textoOpcional,
+  validarSenha,
+  violouUnicidade,
+} from "@/lib/api";
 
-type RouteContext = {
-  params: Promise<{
-    id: string;
-  }>;
-};
+const MENSAGEM_DUPLICADO =
+  "Este número de patrimônio já está cadastrado neste inventário.";
 
-type RegistroBody = {
-  senha?: string;
-  numero_patrimonio?: string;
-  nome_equipamento?: string;
-};
-
-// PUT: Alterar um patrimônio
-export async function PUT(
-  request: NextRequest,
-  { params }: RouteContext
-) {
-  try {
-    const { id } = await params;
-    const registroId = Number(id);
-
-    // Validar ID
-    if (!Number.isSafeInteger(registroId) || registroId <= 0) {
-      return NextResponse.json(
-        { erro: "ID de registro inválido." },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json() as RegistroBody;
-
-    // Verificar configuração da senha
-    const senhaAdmin = process.env.UPDATE_PASSWORD;
-
-    if (!senhaAdmin) {
-      console.error("UPDATE_PASSWORD não configurada.");
-
-      return NextResponse.json(
-        { erro: "Configuração de segurança indisponível." },
-        { status: 500 }
-      );
-    }
-
-    // Validar senha
-    if (
-      typeof body.senha !== "string" ||
-      body.senha !== senhaAdmin
-    ) {
-      return NextResponse.json(
-        { erro: "Senha administrativa incorreta." },
-        { status: 401 }
-      );
-    }
-
-    // Verificar campos enviados
-    const temNumero =
-      Object.prototype.hasOwnProperty.call(
-        body,
-        "numero_patrimonio"
-      );
-
-    const temNome =
-      Object.prototype.hasOwnProperty.call(
-        body,
-        "nome_equipamento"
-      );
-
-    if (!temNumero && !temNome) {
-      return NextResponse.json(
-        { erro: "Informe pelo menos um campo para alteração." },
-        { status: 400 }
-      );
-    }
-
-    // Validar número de patrimônio
-    let numeroPatrimonio: string | null = null;
-
-    if (temNumero) {
-      if (
-        typeof body.numero_patrimonio !== "string" ||
-        !body.numero_patrimonio.trim() ||
-        body.numero_patrimonio.trim().length > 80
-      ) {
-        return NextResponse.json(
-          { erro: "Número de patrimônio inválido." },
-          { status: 400 }
-        );
-      }
-
-      numeroPatrimonio = body.numero_patrimonio.trim();
-    }
-
-    // Validar nome do equipamento
-    let nomeEquipamento: string | null = null;
-
-    if (temNome) {
-      if (
-        typeof body.nome_equipamento !== "string" ||
-        !body.nome_equipamento.trim() ||
-        body.nome_equipamento.trim().length > 120
-      ) {
-        return NextResponse.json(
-          { erro: "Nome de equipamento inválido." },
-          { status: 400 }
-        );
-      }
-
-      nomeEquipamento = body.nome_equipamento.trim();
-    }
-
-    // Atualizar registro em uma única operação SQL
-    const resultado = await sql`
-      WITH alvo AS MATERIALIZED (
-        SELECT
-          r.id,
-          r.inventario_id
-        FROM registros r
-        WHERE r.id = ${registroId}
-        FOR UPDATE
-      ),
-
-      inventario AS MATERIALIZED (
-        SELECT
-          i.id,
-          i.status
-        FROM inventarios i
-        INNER JOIN alvo a
-          ON a.inventario_id = i.id
-        FOR UPDATE OF i
-      ),
-
-      duplicado AS MATERIALIZED (
-        SELECT r.id
-        FROM registros r
-        INNER JOIN alvo a
-          ON a.inventario_id = r.inventario_id
-        WHERE
-          ${temNumero}
-          AND LOWER(r.numero_patrimonio) =
-              LOWER(${numeroPatrimonio})
-          AND r.id <> ${registroId}
-        LIMIT 1
-      ),
-
-      validacao AS MATERIALIZED (
-        SELECT
-          CASE
-            WHEN NOT EXISTS (
-              SELECT 1 FROM alvo
-            )
-              THEN 'NAO_ENCONTRADO'
-
-            WHEN (
-              SELECT status FROM inventario
-            ) <> 'em_andamento'
-              THEN 'INVENTARIO_FINALIZADO'
-
-            WHEN EXISTS (
-              SELECT 1 FROM duplicado
-            )
-              THEN 'PATRIMONIO_DUPLICADO'
-
-            ELSE NULL
-          END AS erro
-      ),
-
-      atualizado AS (
-        UPDATE registros r
-
-        SET
-          numero_patrimonio = CASE
-            WHEN ${temNumero}
-              THEN ${numeroPatrimonio}
-            ELSE r.numero_patrimonio
-          END,
-
-          nome_equipamento = CASE
-            WHEN ${temNome}
-              THEN ${nomeEquipamento}
-            ELSE r.nome_equipamento
-          END,
-
-          atualizado_em = NOW()
-
-        FROM alvo a
-        CROSS JOIN validacao v
-
-        WHERE
-          r.id = a.id
-          AND v.erro IS NULL
-
-        RETURNING r.*
-      )
-
-      SELECT
-        v.erro,
-        (
-          SELECT row_to_json(a)
-          FROM atualizado a
-        ) AS registro
-
-      FROM validacao v;
-    `;
-
-    const dados = resultado[0];
-
-    // Tratar erros
-    if (dados.erro === "NAO_ENCONTRADO") {
-      return NextResponse.json(
-        { erro: "Registro não encontrado." },
-        { status: 404 }
-      );
-    }
-
-    if (dados.erro === "INVENTARIO_FINALIZADO") {
-      return NextResponse.json(
-        {
-          erro: "Este inventário não permite alterações.",
-        },
-        { status: 409 }
-      );
-    }
-
-    if (dados.erro === "PATRIMONIO_DUPLICADO") {
-      return NextResponse.json(
-        {
-          erro:
-            "Este número de patrimônio já está cadastrado neste inventário.",
-        },
-        { status: 409 }
-      );
-    }
-
-    return NextResponse.json(
-      {
-        mensagem: "Patrimônio atualizado com sucesso.",
-        registro: dados.registro,
-      },
-      { status: 200 }
-    );
-
-  } catch (error) {
-    const dbError = error as { code?: string };
-
-    if (dbError.code === "23505") {
-      return NextResponse.json(
-        {
-          erro:
-            "Este número de patrimônio já está cadastrado neste inventário.",
-        },
-        { status: 409 }
-      );
-    }
-
-    console.error("Erro ao atualizar patrimônio:", error);
-
-    return NextResponse.json(
-      { erro: "Não foi possível atualizar o patrimônio." },
-      { status: 500 }
-    );
+/** Traduz os códigos de validação comuns a PUT e DELETE. */
+function erroDeValidacao(codigo: string | null, acao: "alterações" | "exclusões") {
+  switch (codigo) {
+    case "NAO_ENCONTRADO":
+      return respostaErro("Registro não encontrado.", 404);
+    case "INVENTARIO_FINALIZADO":
+      return respostaErro(`Este inventário está finalizado e não permite ${acao}.`, 409);
+    case "SALA_RECOLHIDA":
+      return respostaErro(`Esta sala foi recolhida. Reabra-a para fazer ${acao}.`, 409);
+    case "PATRIMONIO_DUPLICADO":
+      return respostaErro(MENSAGEM_DUPLICADO, 409);
+    default:
+      return null;
   }
 }
 
-// DELETE: Excluir um patrimônio
-export async function DELETE(
+// PUT: alterar um patrimônio
+export async function PUT(
   request: NextRequest,
-  { params }: RouteContext
+  { params }: RouteContext<"/api/registros/[id]">
 ) {
   try {
-    const { id } = await params;
-    const registroId = Number(id);
+    const registroId = lerId((await params).id);
 
-    // Validar ID
-    if (!Number.isSafeInteger(registroId) || registroId <= 0) {
-      return NextResponse.json(
-        { erro: "ID de registro inválido." },
-        { status: 400 }
-      );
+    if (!registroId) {
+      return respostaErro("ID de registro inválido.", 400);
     }
 
-    const body = await request.json() as RegistroBody;
+    const corpo = await lerCorpo(request);
 
-    // Verificar configuração da senha
-    const senhaAdmin = process.env.DELETE_PASSWORD;
-
-    if (!senhaAdmin) {
-      console.error("DELETE_PASSWORD não configurada.");
-
-      return NextResponse.json(
-        { erro: "Configuração de segurança indisponível." },
-        { status: 500 }
-      );
+    if (!corpo) {
+      return respostaErro("Corpo da requisição inválido.", 400);
     }
 
-    // Validar senha
-    if (
-      typeof body.senha !== "string" ||
-      body.senha !== senhaAdmin
-    ) {
-      return NextResponse.json(
-        { erro: "Senha administrativa incorreta." },
-        { status: 401 }
-      );
+    const erroSenha = validarSenha(corpo.senha, "UPDATE_PASSWORD");
+    if (erroSenha) return erroSenha;
+
+    const temNumero = "numero_patrimonio" in corpo;
+    const temSerie = "numero_serie" in corpo;
+    const temNome = "nome_equipamento" in corpo;
+
+    if (!temNumero && !temSerie && !temNome) {
+      return respostaErro("Informe pelo menos um campo para alteração.", 400);
     }
 
-    // Excluir registro em uma única operação SQL
-    const resultado = await sql`
+    const numeroPatrimonio = temNumero
+      ? textoObrigatorio(corpo.numero_patrimonio, 80)
+      : null;
+    if (temNumero && !numeroPatrimonio) {
+      return respostaErro("Número de patrimônio inválido.", 400);
+    }
+
+    const numeroSerie = textoOpcional(corpo.numero_serie, 80);
+    if (numeroSerie === undefined) {
+      return respostaErro("Número de série inválido (máx. 80 caracteres).", 400);
+    }
+
+    const nomeEquipamento = temNome
+      ? textoObrigatorio(corpo.nome_equipamento, 120)
+      : null;
+    if (temNome && !nomeEquipamento) {
+      return respostaErro("Nome de equipamento inválido.", 400);
+    }
+
+    const [dados] = await sql`
       WITH alvo AS MATERIALIZED (
-        SELECT
-          r.id,
-          r.inventario_id
+        SELECT r.id, r.inventario_id, r.sala_id
         FROM registros r
         WHERE r.id = ${registroId}
         FOR UPDATE
       ),
-
       inventario AS MATERIALIZED (
-        SELECT
-          i.id,
-          i.status
+        SELECT i.status
         FROM inventarios i
-        INNER JOIN alvo a
-          ON a.inventario_id = i.id
+        INNER JOIN alvo a ON a.inventario_id = i.id
         FOR UPDATE OF i
       ),
-
       validacao AS MATERIALIZED (
-        SELECT
-          CASE
-            WHEN NOT EXISTS (
-              SELECT 1 FROM alvo
-            )
-              THEN 'NAO_ENCONTRADO'
-
-            WHEN (
-              SELECT status FROM inventario
-            ) <> 'em_andamento'
-              THEN 'INVENTARIO_FINALIZADO'
-
-            ELSE NULL
-          END AS erro
+        SELECT CASE
+          WHEN NOT EXISTS (SELECT 1 FROM alvo)
+            THEN 'NAO_ENCONTRADO'
+          WHEN (SELECT status FROM inventario) <> 'em_andamento'
+            THEN 'INVENTARIO_FINALIZADO'
+          WHEN EXISTS (
+            SELECT 1
+            FROM inventario_salas_recolhidas rec
+            INNER JOIN alvo a
+              ON a.inventario_id = rec.inventario_id AND a.sala_id = rec.sala_id
+          )
+            THEN 'SALA_RECOLHIDA'
+          WHEN ${temNumero} AND EXISTS (
+            SELECT 1
+            FROM registros r
+            INNER JOIN alvo a ON a.inventario_id = r.inventario_id
+            WHERE LOWER(r.numero_patrimonio) = LOWER(${numeroPatrimonio})
+              AND r.id <> ${registroId}
+          )
+            THEN 'PATRIMONIO_DUPLICADO'
+        END AS erro
       ),
-
-      excluido AS (
-        DELETE FROM registros r
-
-        USING alvo a, validacao v
-
-        WHERE
-          r.id = a.id
-          AND v.erro IS NULL
-
+      atualizado AS (
+        UPDATE registros r
+        SET
+          numero_patrimonio = CASE WHEN ${temNumero} THEN ${numeroPatrimonio} ELSE r.numero_patrimonio END,
+          numero_serie      = CASE WHEN ${temSerie}  THEN ${numeroSerie}      ELSE r.numero_serie END,
+          nome_equipamento  = CASE WHEN ${temNome}   THEN ${nomeEquipamento}  ELSE r.nome_equipamento END,
+          atualizado_em     = NOW()
+        FROM alvo a
+        CROSS JOIN validacao v
+        WHERE r.id = a.id AND v.erro IS NULL
         RETURNING r.*
       )
-
       SELECT
         v.erro,
-        (
-          SELECT row_to_json(e)
-          FROM excluido e
-        ) AS registro
-
+        (SELECT row_to_json(a) FROM atualizado a) AS registro
       FROM validacao v;
     `;
 
-    const dados = resultado[0];
-
-    // Tratar erros
-    if (dados.erro === "NAO_ENCONTRADO") {
-      return NextResponse.json(
-        { erro: "Registro não encontrado." },
-        { status: 404 }
-      );
+    return (
+      erroDeValidacao(dados.erro, "alterações") ??
+      NextResponse.json({
+        mensagem: "Patrimônio atualizado com sucesso.",
+        registro: dados.registro,
+      })
+    );
+  } catch (error) {
+    if (violouUnicidade(error)) {
+      return respostaErro(MENSAGEM_DUPLICADO, 409);
     }
 
-    if (dados.erro === "INVENTARIO_FINALIZADO") {
-      return NextResponse.json(
-        {
-          erro: "Este inventário não permite exclusões.",
-        },
-        { status: 409 }
-      );
+    console.error("Erro ao atualizar patrimônio:", error);
+    return respostaErro("Não foi possível atualizar o patrimônio.", 500);
+  }
+}
+
+// DELETE: excluir um patrimônio
+export async function DELETE(
+  request: NextRequest,
+  { params }: RouteContext<"/api/registros/[id]">
+) {
+  try {
+    const registroId = lerId((await params).id);
+
+    if (!registroId) {
+      return respostaErro("ID de registro inválido.", 400);
     }
 
-    return NextResponse.json(
-      {
+    const corpo = await lerCorpo(request);
+
+    const erroSenha = validarSenha(corpo?.senha, "DELETE_PASSWORD");
+    if (erroSenha) return erroSenha;
+
+    const [dados] = await sql`
+      WITH alvo AS MATERIALIZED (
+        SELECT r.id, r.inventario_id, r.sala_id
+        FROM registros r
+        WHERE r.id = ${registroId}
+        FOR UPDATE
+      ),
+      inventario AS MATERIALIZED (
+        SELECT i.status
+        FROM inventarios i
+        INNER JOIN alvo a ON a.inventario_id = i.id
+        FOR UPDATE OF i
+      ),
+      validacao AS MATERIALIZED (
+        SELECT CASE
+          WHEN NOT EXISTS (SELECT 1 FROM alvo)
+            THEN 'NAO_ENCONTRADO'
+          WHEN (SELECT status FROM inventario) <> 'em_andamento'
+            THEN 'INVENTARIO_FINALIZADO'
+          WHEN EXISTS (
+            SELECT 1
+            FROM inventario_salas_recolhidas rec
+            INNER JOIN alvo a
+              ON a.inventario_id = rec.inventario_id AND a.sala_id = rec.sala_id
+          )
+            THEN 'SALA_RECOLHIDA'
+        END AS erro
+      ),
+      excluido AS (
+        DELETE FROM registros r
+        USING alvo a, validacao v
+        WHERE r.id = a.id AND v.erro IS NULL
+        RETURNING r.*
+      )
+      SELECT
+        v.erro,
+        (SELECT row_to_json(e) FROM excluido e) AS registro
+      FROM validacao v;
+    `;
+
+    return (
+      erroDeValidacao(dados.erro, "exclusões") ??
+      NextResponse.json({
         mensagem: "Patrimônio excluído com sucesso.",
         registro: dados.registro,
-      },
-      { status: 200 }
+      })
     );
-
   } catch (error) {
     console.error("Erro ao excluir patrimônio:", error);
-
-    return NextResponse.json(
-      { erro: "Não foi possível excluir o patrimônio." },
-      { status: 500 }
-    );
+    return respostaErro("Não foi possível excluir o patrimônio.", 500);
   }
 }

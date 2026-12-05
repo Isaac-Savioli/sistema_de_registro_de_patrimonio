@@ -1,9 +1,9 @@
-
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
+import { ToastProvider } from "@/components/ui/Toast";
 import "@/app/globals.css";
 
 const geistSans = Geist({
@@ -27,17 +27,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
-        <div className="app-layout">
-          <Navbar />
-
-          <main className="app-content">
-            {children}
-          </main>
-
-          <Footer />
-        </div>
+        <ToastProvider>
+          <div className="app">
+            <Navbar />
+            <div className="app-conteudo">{children}</div>
+            <Footer />
+          </div>
+        </ToastProvider>
       </body>
     </html>
   );

@@ -1,468 +1,179 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { X, RefreshCw, PlusCircleIcon} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ClipboardList, Plus, RefreshCw } from "lucide-react";
+import InventarioCard from "@/components/inventarios/InventarioCard";
+import ModalNovoInventario from "@/components/inventarios/ModalNovoInventario";
+import { mensagemErro, requisitar } from "@/lib/requisicao";
+import type { InventarioResumo } from "@/types/inventario";
 
-type Inventario = {
-  id: number;
-  nome: string;
-  descricao: string | null;
-  status: "em_andamento" | "finalizado";
-  data_criacao: string;
-  data_finalizacao: string | null;
-  total_equipamentos: number;
-  total_salas_utilizadas: number;
-};
-
-// Busca os inventários na API
-async function buscarInventarios(): Promise<Inventario[]> {
-  const resposta = await fetch("/api/inventarios", {
-    cache: "no-store",
-  });
-
-  const contentType = resposta.headers.get("content-type");
-
-  if (!contentType?.includes("application/json")) {
-    const texto = await resposta.text();
-
-    console.error("Resposta inesperada da API:", texto);
-
-    throw new Error(
-      `A API retornou uma resposta inválida. HTTP ${resposta.status}.`
-    );
-  }
-
-  const dados = await resposta.json();
-
-  if (!resposta.ok) {
-    throw new Error(
-      dados.erro || "Erro ao carregar inventários."
-    );
-  }
-
-  if (!Array.isArray(dados)) {
-    throw new Error("Formato de resposta da API inválido.");
-  }
-
-  return dados;
+function buscarInventarios() {
+  return requisitar<InventarioResumo[]>("/api/inventarios");
 }
 
 export default function Home() {
-  const [inventarios, setInventarios] = useState<Inventario[]>([]);
-
+  const [inventarios, setInventarios] = useState<InventarioResumo[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const [criando, setCriando] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-
-  const [nome, setNome] = useState("");
-  const [descricao, setDescricao] = useState("");
-
   const [erro, setErro] = useState("");
-  const [sucesso, setSucesso] = useState("");
+  const [criando, setCriando] = useState(false);
 
-  // Carregamento inicial
+  const atualizar = useCallback(async () => {
+    try {
+      setCarregando(true);
+      setErro("");
+      setInventarios(await buscarInventarios());
+    } catch (error) {
+      setErro(mensagemErro(error, "Não foi possível carregar os inventários."));
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
   useEffect(() => {
     let ativo = true;
 
     buscarInventarios()
-      .then((dados) => {
-        if (ativo) {
-          setInventarios(dados);
-        }
-      })
+      .then((dados) => ativo && setInventarios(dados))
       .catch((error) => {
-        if (ativo) {
-          setErro(
-            error instanceof Error
-              ? error.message
-              : "Não foi possível carregar os inventários."
-          );
-        }
+        if (ativo) setErro(mensagemErro(error, "Não foi possível carregar os inventários."));
       })
-      .finally(() => {
-        if (ativo) {
-          setCarregando(false);
-        }
-      });
+      .finally(() => ativo && setCarregando(false));
 
     return () => {
       ativo = false;
     };
   }, []);
 
-  // Atualizar listagem
-  async function carregarInventarios() {
-    try {
-      setCarregando(true);
-      setErro("");
-
-      const dados = await buscarInventarios();
-
-      setInventarios(dados);
-    } catch (error) {
-      setErro(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível carregar os inventários."
-      );
-    } finally {
-      setCarregando(false);
-    }
-  }
-
-  // Criar inventário
-  async function criarInventario(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-
-    setErro("");
-    setSucesso("");
-
-    if (!nome.trim()) {
-      setErro("Informe o nome do inventário.");
-      return;
-    }
-
-    try {
-      setSalvando(true);
-
-      const resposta = await fetch("/api/inventarios", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          nome: nome.trim(),
-          descricao: descricao.trim(),
-        }),
-      });
-
-      const contentType = resposta.headers.get("content-type");
-
-      if (!contentType?.includes("application/json")) {
-        throw new Error(
-          `A API retornou uma resposta inválida. HTTP ${resposta.status}.`
-        );
-      }
-
-      const dados = await resposta.json();
-
-      if (!resposta.ok) {
-        throw new Error(
-          dados.erro || "Não foi possível criar o inventário."
-        );
-      }
-
-      setNome("");
-      setDescricao("");
-      setCriando(false);
-      setSucesso("Inventário criado com sucesso!");
-
-      await carregarInventarios();
-    } catch (error) {
-      setErro(
-        error instanceof Error
-          ? error.message
-          : "Erro ao criar inventário."
-      );
-    } finally {
-      setSalvando(false);
-    }
-  }
-
-  // Indicadores
-  const emAndamento = inventarios.filter(
-    (item) => item.status === "em_andamento"
-  ).length;
-
-  const finalizados = inventarios.filter(
-    (item) => item.status === "finalizado"
-  ).length;
-
+  const emAndamento = inventarios.filter((item) => item.status === "em_andamento");
+  const finalizados = inventarios.filter((item) => item.status === "finalizado");
   const totalEquipamentos = inventarios.reduce(
-    (total, item) => total + Number(item.total_equipamentos || 0),
+    (total, item) => total + item.total_equipamentos,
     0
   );
 
-  // Formatação de datas
-  function formatarData(data: string) {
-    return new Date(data).toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    });
-  }
-
   return (
-    <main className="container">
+    <main className="pagina">
+      <header className="pagina-cabecalho">
+        <div className="pagina-cabecalho-linha">
+          <div className="pagina-cabecalho-texto">
+            <span className="sobretitulo">Verificação de patrimônio</span>
+            <h1 className="pagina-titulo">Inventários</h1>
+            <p className="pagina-descricao">
+              Acompanhe os levantamentos em andamento e consulte os já finalizados.
+            </p>
+          </div>
 
-      {/* CABEÇALHO */}
-      <header className="header">
-        <div>
-          <span className="eyebrow">
-            SISTEMA DE VERIFICAÇÃO DE PATRIMÔNIO
-          </span>
-
-          <h1>Inventários</h1>
-
-          <p>
-            Gerencie os levantamentos patrimoniais da instituição.
-          </p>
+          <div className="pagina-acoes">
+            <button
+              type="button"
+              className="btn btn-secundario"
+              onClick={atualizar}
+              disabled={carregando}
+            >
+              <RefreshCw size={16} className={carregando ? "girando" : undefined} aria-hidden />
+              Atualizar
+            </button>
+            <button type="button" className="btn btn-primario" onClick={() => setCriando(true)}>
+              <Plus size={17} aria-hidden />
+              Novo inventário
+            </button>
+          </div>
         </div>
-
-        <button
-          className="primaryButton"
-          onClick={() => {
-            setCriando(!criando);
-            setErro("");
-            setSucesso("");
-          }}
-        >
-          <span><PlusCircleIcon size={20} /></span>
-          Novo inventário
-        </button>
       </header>
 
-      {/* MENSAGENS */}
       {erro && (
-        <div className="errorMessage">
+        <p className="alerta alerta-erro" role="alert">
           {erro}
-        </div>
+        </p>
       )}
 
-      {sucesso && (
-        <div className="successMessage">
-          {sucesso}
-        </div>
-      )}
-
-      {/* INDICADORES */}
-      <section className="stats">
-
-        <article className="statCard">
-          <span>Total de inventários</span>
-          <strong>{inventarios.length}</strong>
-        </article>
-
-        <article className="statCard">
-          <span>Em andamento</span>
-          <strong>{emAndamento}</strong>
-        </article>
-
-        <article className="statCard">
-          <span>Finalizados</span>
-          <strong>{finalizados}</strong>
-        </article>
-
-        <article className="statCard">
-          <span>Registros contabilizados</span>
-          <strong>{totalEquipamentos}</strong>
-        </article>
-
+      <section className="metricas" aria-label="Resumo geral">
+        <Metrica rotulo="Em andamento" valor={emAndamento.length} />
+        <Metrica rotulo="Finalizados" valor={finalizados.length} />
+        <Metrica rotulo="Total de inventários" valor={inventarios.length} />
+        <Metrica rotulo="Equipamentos registrados" valor={totalEquipamentos} />
       </section>
 
-      {/* FORMULÁRIO DE CRIAÇÃO */}
-      {criando && (
-        <section className="formCard">
-
-          <div className="formHeader">
-            <div>
-              <h2>Novo inventário</h2>
-              <p>
-                Informe os dados do novo levantamento patrimonial.
-              </p>
-            </div>
-
-            <button
-              className="closeButton"
-              onClick={() => setCriando(false)}
-              type="button"
-              aria-label="Fechar formulário"
-            >
-              <X size={18} />
+      {carregando && inventarios.length === 0 ? (
+        <div className="inventarios-grade" aria-busy="true">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="esqueleto esqueleto-inventario" />
+          ))}
+        </div>
+      ) : inventarios.length === 0 ? (
+        !erro && (
+          <div className="vazio">
+            <ClipboardList size={36} className="vazio-icone" aria-hidden />
+            <p className="vazio-titulo">Nenhum inventário ainda</p>
+            <p>Crie o primeiro levantamento para começar a registrar os equipamentos.</p>
+            <button type="button" className="btn btn-primario" onClick={() => setCriando(true)}>
+              <Plus size={17} aria-hidden />
+              Criar primeiro inventário
             </button>
           </div>
-
-          <form onSubmit={criarInventario}>
-
-            <label htmlFor="nome">
-              Nome do inventário
-            </label>
-
-            <input
-              id="nome"
-              type="text"
-              placeholder="Ex.: Inventário Geral - Novembro 2026"
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              maxLength={120}
-              required
-            />
-
-            <label htmlFor="descricao">
-              Descrição (opcional)
-            </label>
-
-            <textarea
-              id="descricao"
-              placeholder="Descreva o objetivo deste levantamento..."
-              value={descricao}
-              onChange={(e) => setDescricao(e.target.value)}
-              rows={3}
-            />
-
-            <div className="formActions">
-
-              <button
-                type="button"
-                className="secondaryButton"
-                onClick={() => setCriando(false)}
-              >
-                Cancelar
-              </button>
-
-              <button
-                type="submit"
-                className="primaryButton"
-                disabled={salvando}
-              >
-                {salvando ? "Criando..." : "Criar inventário"}
-              </button>
-
-            </div>
-          </form>
-        </section>
+        )
+      ) : (
+        <>
+          <GrupoInventarios
+            titulo="Em andamento"
+            descricao="Continue de onde parou."
+            inventarios={emAndamento}
+            vazio="Nenhum inventário em andamento."
+          />
+          <GrupoInventarios
+            titulo="Finalizados"
+            descricao="Disponíveis para consulta e exportação."
+            inventarios={finalizados}
+            vazio="Nenhum inventário finalizado."
+          />
+        </>
       )}
 
-      {/* LISTAGEM DE INVENTÁRIOS */}
-      <section className="listSection">
-
-        <div className="sectionHeader">
-          <div>
-            <h2>Seus inventários</h2>
-            <p>
-              Histórico de levantamentos patrimoniais.
-            </p>
-          </div>
-
-          <button
-            className="refreshButton"
-            onClick={carregarInventarios}
-            disabled={carregando}
-          >
-            ↻ Atualizar
-          </button>
-        </div>
-
-        {carregando ? (
-
-          <div className="emptyState">
-            Carregando inventários...
-          </div>
-
-        ) : inventarios.length === 0 ? (
-
-          <div className="emptyState">
-
-            <div className="emptyIcon">▤</div>
-
-            <h3>Nenhum inventário encontrado</h3>
-
-            <p>
-              Crie seu primeiro inventário para começar a
-              contabilizar os patrimônios.
-            </p>
-
-            <button
-              className="primaryButton"
-              onClick={() => setCriando(true)}
-            >
-              + Criar primeiro inventário
-            </button>
-
-          </div>
-
-        ) : (
-
-          <div className="inventoryGrid">
-
-            {inventarios.map((inventario) => (
-
-              <article
-                key={inventario.id}
-                className="inventoryCard"
-              >
-
-                <div className="cardTop">
-
-                  <span className="cardId">
-                    INVENTÁRIO #
-                    {String(inventario.id).padStart(3, "0")}
-                  </span>
-
-                  <span
-                    className={
-                      inventario.status === "em_andamento"
-                        ? "statusActive"
-                        : "statusFinished"
-                    }
-                  >
-                    {inventario.status === "em_andamento"
-                      ? "Em andamento"
-                      : "Finalizado"}
-                  </span>
-
-                </div>
-
-                <h3>{inventario.nome}</h3>
-
-                <p className="description">
-                  {inventario.descricao ||
-                    "Nenhuma descrição informada."}
-                </p>
-
-                <div className="cardDate">
-                  Criado em {formatarData(inventario.data_criacao)}
-                </div>
-
-                <div className="cardStats">
-
-                  <div>
-                    <strong>
-                      {inventario.total_equipamentos}
-                    </strong>
-                    <span>Equipamentos</span>
-                  </div>
-
-                  <div>
-                    <strong>
-                      {inventario.total_salas_utilizadas}
-                    </strong>
-                    <span>Salas utilizadas</span>
-                  </div>
-
-                </div>
-
-                <a
-                  href={`/inventarios/${inventario.id}`}
-                  className="openButton"
-                >
-                  {inventario.status === "em_andamento"
-                    ? "Continuar inventário"
-                    : "Visualizar inventário"}
-
-                  <span>→</span>
-                </a>
-
-              </article>
-
-            ))}
-
-          </div>
-
-        )}
-
-      </section>
-
+      {criando && <ModalNovoInventario onFechar={() => setCriando(false)} />}
     </main>
+  );
+}
+
+function Metrica({ rotulo, valor }: { rotulo: string; valor: number }) {
+  return (
+    <article className="metrica">
+      <span className="metrica-rotulo">{rotulo}</span>
+      <p className="metrica-valor">{valor}</p>
+    </article>
+  );
+}
+
+function GrupoInventarios({
+  titulo,
+  descricao,
+  inventarios,
+  vazio,
+}: {
+  titulo: string;
+  descricao: string;
+  inventarios: InventarioResumo[];
+  vazio: string;
+}) {
+  return (
+    <section className="secao">
+      <div className="secao-cabecalho">
+        <div>
+          <h2 className="secao-titulo">
+            {titulo} <span className="contador">{inventarios.length}</span>
+          </h2>
+          <p className="secao-descricao">{descricao}</p>
+        </div>
+      </div>
+
+      {inventarios.length === 0 ? (
+        <p className="vazio vazio-compacto">{vazio}</p>
+      ) : (
+        <div className="inventarios-grade">
+          {inventarios.map((inventario) => (
+            <InventarioCard key={inventario.id} inventario={inventario} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

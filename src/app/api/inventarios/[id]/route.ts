@@ -1,320 +1,159 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import {
+  lerCorpo,
+  lerId,
+  respostaErro,
+  textoObrigatorio,
+  textoOpcional,
+  validarSenha,
+} from "@/lib/api";
+import { obterInventario } from "@/lib/inventarios";
 
-type Context = {
-  params: Promise<{ id: string }>;
-};
-
-type RouteContext = {
-  params: Promise<{
-    id: string;
-  }>;
-};
-
-type PatchBody = {
-  nome?: string;
-  descricao?: string | null;
-  finalizar?: boolean;
-};
-
-// GET - Consultar um inventário completo
+// GET: inventário completo
 export async function GET(
-  request: NextRequest,
-  { params }: RouteContext
+  _request: NextRequest,
+  { params }: RouteContext<"/api/inventarios/[id]">
 ) {
   try {
-    const { id } = await params;
+    const inventarioId = lerId((await params).id);
 
-    // Validar ID
-    const inventarioId = Number(id);
-
-    if (
-      !Number.isSafeInteger(inventarioId) ||
-      inventarioId <= 0
-    ) {
-      return NextResponse.json(
-        { erro: "ID de inventário inválido." },
-        { status: 400 }
-      );
+    if (!inventarioId) {
+      return respostaErro("ID de inventário inválido.", 400);
     }
 
-    const resultado = await sql`
-      WITH inventario_info AS (
-        SELECT
-          i.id,
-          i.nome,
-          i.descricao,
-          i.status,
-          i.data_criacao,
-          i.data_finalizacao,
+    const inventario = await obterInventario(inventarioId);
 
-          COUNT(r.id)::INTEGER AS total_equipamentos,
-
-          COUNT(DISTINCT r.sala_id)::INTEGER
-            AS total_salas_utilizadas
-
-        FROM inventarios i
-
-        LEFT JOIN registros r
-          ON r.inventario_id = i.id
-
-        WHERE i.id = ${inventarioId}
-
-        GROUP BY i.id
-      ),
-
-      equipamentos_por_sala AS (
-        SELECT
-          r.sala_id,
-
-          COUNT(*)::INTEGER AS total_equipamentos,
-
-          JSON_AGG(
-            JSON_BUILD_OBJECT(
-              'id', r.id,
-              'numero_patrimonio', r.numero_patrimonio,
-              'nome_equipamento', r.nome_equipamento,
-              'criado_em', r.criado_em,
-              'atualizado_em', r.atualizado_em
-            )
-            ORDER BY r.id
-          ) AS equipamentos
-
-        FROM registros r
-
-        WHERE r.inventario_id = ${inventarioId}
-
-        GROUP BY r.sala_id
-      ),
-
-      salas_info AS (
-SELECT
-  COUNT(*)::INTEGER AS total_salas,
-
-  COUNT(*) FILTER (
-    WHERE s.recolhida = TRUE
-  )::INTEGER AS total_salas_recolhidas,
-
-          COALESCE(
-            JSON_AGG(
-              JSON_BUILD_OBJECT(
-                'id', s.id,
-                'nome', s.nome,
-                'predio', s.predio,
-                'andar', s.andar,
-                'recolhida', s.recolhida,
-
-                'total_equipamentos',
-                  COALESCE(e.total_equipamentos, 0),
-
-                'equipamentos',
-                  COALESCE(e.equipamentos, '[]'::JSON)
-              )
-              ORDER BY s.predio, s.andar, s.nome
-            ),
-            '[]'::JSON
-          ) AS salas
-
-        FROM salas s
-
-        LEFT JOIN equipamentos_por_sala e
-          ON e.sala_id = s.id
-      )
-
-      SELECT
-        i.*,
-        s.total_salas,
-        s.total_salas_recolhidas,
-        s.salas
-
-      FROM inventario_info i
-
-      CROSS JOIN salas_info s;
-    `;
-
-    // Inventário não encontrado
-    if (resultado.length === 0) {
-      return NextResponse.json(
-        { erro: "Inventário não encontrado." },
-        { status: 404 }
-      );
+    if (!inventario) {
+      return respostaErro("Inventário não encontrado.", 404);
     }
 
-    return NextResponse.json(resultado[0]);
-
+    return NextResponse.json(inventario);
   } catch (error) {
     console.error("Erro ao buscar inventário:", error);
-
-    return NextResponse.json(
-      {
-        erro: "Não foi possível carregar o inventário.",
-      },
-      { status: 500 }
-    );
+    return respostaErro("Não foi possível carregar o inventário.", 500);
   }
 }
 
+/*
+ * PATCH: três operações exclusivas entre si
+ *   { nome?, descricao? }     edita os dados (somente em andamento)
+ *   { finalizar: true }       fecha o inventário
+ *   { reabrir: true, senha }  reabre um inventário finalizado
+ */
 export async function PATCH(
   request: NextRequest,
-  { params }: Context
+  { params }: RouteContext<"/api/inventarios/[id]">
 ) {
   try {
-    const { id } = await params;
-    const inventarioId = Number(id);
+    const inventarioId = lerId((await params).id);
 
-    // Validar identificador
-    if (
-      !Number.isSafeInteger(inventarioId) ||
-      inventarioId <= 0
-    ) {
-      return NextResponse.json(
-        { erro: "Identificador de inventário inválido." },
-        { status: 400 }
-      );
+    if (!inventarioId) {
+      return respostaErro("Identificador de inventário inválido.", 400);
     }
 
-    const body = await request.json() as PatchBody;
+    const corpo = await lerCorpo(request);
 
-    const { nome, descricao, finalizar } = body;
-
-    // Verificar se existe alguma alteração
-    if (
-      nome === undefined &&
-      descricao === undefined &&
-      finalizar === undefined
-    ) {
-      return NextResponse.json(
-        { erro: "Informe pelo menos uma alteração." },
-        { status: 400 }
-      );
+    if (!corpo) {
+      return respostaErro("Corpo da requisição inválido.", 400);
     }
 
-    // Validar nome
-    if (
-      nome !== undefined &&
-      (
-        typeof nome !== "string" ||
-        !nome.trim() ||
-        nome.trim().length > 120
-      )
-    ) {
-      return NextResponse.json(
-        {
-          erro: "Nome inválido. Utilize até 120 caracteres.",
-        },
-        { status: 400 }
-      );
+    if (corpo.reabrir !== undefined) {
+      return reabrir(inventarioId, corpo);
     }
 
-    // Validar descrição
-    if (
-      descricao !== undefined &&
-      descricao !== null &&
-      typeof descricao !== "string"
-    ) {
-      return NextResponse.json(
-        { erro: "Descrição inválida." },
-        { status: 400 }
-      );
-    }
-
-    // Validar finalização
-    if (
-      finalizar !== undefined &&
-      finalizar !== true
-    ) {
-      return NextResponse.json(
-        {
-          erro:
-            "A finalização deve ser solicitada com finalizar: true.",
-        },
-        { status: 400 }
-      );
-    }
-
-    // Atualizar inventário
-    const resultado = await sql`
-      UPDATE inventarios
-
-      SET
-        nome = CASE
-          WHEN ${nome !== undefined}
-            THEN ${nome?.trim() ?? null}
-          ELSE nome
-        END,
-
-        descricao = CASE
-          WHEN ${descricao !== undefined}
-            THEN ${descricao?.trim() || null}
-          ELSE descricao
-        END,
-
-        status = CASE
-          WHEN ${finalizar === true}
-            THEN 'finalizado'
-          ELSE status
-        END,
-
-        data_finalizacao = CASE
-          WHEN ${finalizar === true}
-            THEN COALESCE(data_finalizacao, NOW())
-          ELSE data_finalizacao
-        END
-
-      WHERE
-        id = ${inventarioId}
-        AND status = 'em_andamento'
-
-      RETURNING
-        id,
-        nome,
-        descricao,
-        status,
-        data_criacao,
-        data_finalizacao;
-    `;
-
-    // Inventário atualizado
-    if (resultado.length > 0) {
-      return NextResponse.json({
-        mensagem: finalizar
-          ? "Inventário finalizado com sucesso."
-          : "Inventário atualizado com sucesso.",
-        inventario: resultado[0],
-      });
-    }
-
-    // Verificar por que nenhuma linha foi atualizada
-    const consulta = await sql`
-      SELECT id, status
-      FROM inventarios
-      WHERE id = ${inventarioId}
-      LIMIT 1;
-    `;
-
-    if (consulta.length === 0) {
-      return NextResponse.json(
-        { erro: "Inventário não encontrado." },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json(
-      {
-        erro:
-          "Este inventário já foi finalizado e não pode ser alterado.",
-      },
-      { status: 409 }
-    );
-
+    return atualizarOuFinalizar(inventarioId, corpo);
   } catch (error) {
     console.error("Erro ao atualizar inventário:", error);
-
-    return NextResponse.json(
-      {
-        erro: "Não foi possível atualizar o inventário.",
-      },
-      { status: 500 }
-    );
+    return respostaErro("Não foi possível atualizar o inventário.", 500);
   }
+}
+
+async function reabrir(inventarioId: number, corpo: Record<string, unknown>) {
+  if (corpo.reabrir !== true) {
+    return respostaErro("A reabertura deve ser solicitada com reabrir: true.", 400);
+  }
+
+  const erroSenha = validarSenha(corpo.senha, "UPDATE_PASSWORD");
+  if (erroSenha) return erroSenha;
+
+  const [inventario] = await sql`
+    UPDATE inventarios
+    SET status = 'em_andamento', data_finalizacao = NULL
+    WHERE id = ${inventarioId} AND status = 'finalizado'
+    RETURNING id, nome, descricao, status, data_criacao, data_finalizacao;
+  `;
+
+  if (inventario) {
+    return NextResponse.json({
+      mensagem: "Inventário reaberto com sucesso.",
+      inventario,
+    });
+  }
+
+  return explicarFalha(inventarioId, "Este inventário já está em andamento.");
+}
+
+async function atualizarOuFinalizar(
+  inventarioId: number,
+  corpo: Record<string, unknown>
+) {
+  const { finalizar } = corpo;
+  const alterarNome = corpo.nome !== undefined;
+  const alterarDescricao = corpo.descricao !== undefined;
+
+  if (!alterarNome && !alterarDescricao && finalizar === undefined) {
+    return respostaErro("Informe pelo menos uma alteração.", 400);
+  }
+
+  const nome = alterarNome ? textoObrigatorio(corpo.nome, 120) : null;
+  if (alterarNome && !nome) {
+    return respostaErro("Nome inválido. Utilize até 120 caracteres.", 400);
+  }
+
+  const descricao = textoOpcional(corpo.descricao, 1000);
+  if (descricao === undefined) {
+    return respostaErro("Descrição inválida.", 400);
+  }
+
+  if (finalizar !== undefined && finalizar !== true) {
+    return respostaErro("A finalização deve ser solicitada com finalizar: true.", 400);
+  }
+
+  const finalizando = finalizar === true;
+
+  const [inventario] = await sql`
+    UPDATE inventarios
+    SET
+      nome             = CASE WHEN ${alterarNome}      THEN ${nome}      ELSE nome END,
+      descricao        = CASE WHEN ${alterarDescricao} THEN ${descricao} ELSE descricao END,
+      status           = CASE WHEN ${finalizando} THEN 'finalizado' ELSE status END,
+      data_finalizacao = CASE WHEN ${finalizando} THEN NOW() ELSE data_finalizacao END
+    WHERE id = ${inventarioId} AND status = 'em_andamento'
+    RETURNING id, nome, descricao, status, data_criacao, data_finalizacao;
+  `;
+
+  if (inventario) {
+    return NextResponse.json({
+      mensagem: finalizando
+        ? "Inventário finalizado com sucesso."
+        : "Inventário atualizado com sucesso.",
+      inventario,
+    });
+  }
+
+  return explicarFalha(
+    inventarioId,
+    "Este inventário está finalizado. Reabra-o para fazer alterações."
+  );
+}
+
+/** Diferencia "não encontrado" (404) de "estado incompatível" (409). */
+async function explicarFalha(inventarioId: number, mensagemConflito: string) {
+  const [existe] = await sql`SELECT 1 FROM inventarios WHERE id = ${inventarioId}`;
+
+  return existe
+    ? respostaErro(mensagemConflito, 409)
+    : respostaErro("Inventário não encontrado.", 404);
 }

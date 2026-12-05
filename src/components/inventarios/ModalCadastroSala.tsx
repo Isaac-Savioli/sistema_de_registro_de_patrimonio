@@ -1,189 +1,153 @@
-
 "use client";
 
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useId, useState, type SubmitEvent } from "react";
+import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/Toast";
+import { ANDARES_POR_PREDIO, PREDIOS, rotuloAndar } from "@/lib/localizacao";
+import { mensagemErro, requisitar } from "@/lib/requisicao";
 
 interface Props {
-    inventarioId: number;
-    onClose: () => void;
-    onSave: () => Promise<void>;
+  inventarioId: number;
+  onFechar: () => void;
+  onSalvo: () => Promise<void>;
 }
 
-export default function ModalCadastroSala({
-    inventarioId,
-    onClose,
-    onSave,
-}: Props) {
-    const [nome, setNome] = useState("");
-    const [predio, setPredio] = useState("1");
-    const [andar, setAndar] = useState("0");
-    const [carregando, setCarregando] = useState(false);
-    const [erro, setErro] = useState("");
+export default function ModalCadastroSala({ inventarioId, onFechar, onSalvo }: Props) {
+  const id = useId();
+  const notificar = useToast();
+  const [nome, setNome] = useState("");
+  const [predio, setPredio] = useState(PREDIOS[0]);
+  const [andar, setAndar] = useState(ANDARES_POR_PREDIO[PREDIOS[0]][0]);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState("");
 
-    async function cadastrarSala(event: React.FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        setErro("");
+  const andaresDisponiveis = ANDARES_POR_PREDIO[predio];
 
-        if (!nome.trim()) {
-            setErro("Informe o nome da sala.");
-            return;
-        }
+  function trocarPredio(novo: number) {
+    setPredio(novo);
+    setAndar(ANDARES_POR_PREDIO[novo][0]);
+  }
 
-        const numeroPredio = Number(predio);
-        const numeroAndar = Number(andar);
+  async function cadastrar(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
 
-        if (
-            !Number.isSafeInteger(numeroPredio) ||
-            numeroPredio < 1 ||
-            !Number.isSafeInteger(numeroAndar) ||
-            numeroAndar < 0
-        ) {
-            setErro("Informe um prédio e um andar válidos.");
-            return;
-        }
-
-        try {
-            setCarregando(true);
-
-            const resposta = await fetch("/api/salas", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    nome: nome.trim(),
-                    predio: numeroPredio,
-                    andar: numeroAndar,
-                    inventario_id: inventarioId,
-                }),
-            });
-
-            const dados = await resposta.json();
-
-            if (!resposta.ok) {
-                throw new Error(dados.erro || "Não foi possível cadastrar a sala.");
-            }
-
-            await onSave();
-            onClose();
-        } catch (error) {
-            setErro(
-                error instanceof Error
-                    ? error.message
-                    : "Erro inesperado ao cadastrar a sala."
-            );
-        } finally {
-            setCarregando(false);
-        }
+    if (!nome.trim()) {
+      setErro("Informe o nome da sala.");
+      return;
     }
 
-    return (
-        <div
-            className="modal-sala-overlay"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget && !carregando) {
-                    onClose();
-                }
-            }}
-        >
-            <section
-                className="modal-cadastro-sala"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="titulo-cadastro-sala"
-            >
-                <header className="modal-cadastro-sala-header">
-                    <div>
-                        <span className="modal-sala-identificador">
-                            NOVA SALA
-                        </span>
-                        <h2 id="titulo-cadastro-sala">Adicionar sala</h2>
-                        <p>Informe os dados para cadastrar uma nova sala.</p>
-                    </div>
+    try {
+      setCarregando(true);
+      setErro("");
 
-                    <button
-                        type="button"
-                        className="modal-sala-fechar"
-                        onClick={onClose}
-                        disabled={carregando}
-                        aria-label="Fechar modal"
-                    >
-                        <X size={18} />
-                    </button>
-                </header>
+      await requisitar("/api/salas", {
+        method: "POST",
+        json: { nome, predio, andar, inventario_id: inventarioId },
+      });
 
-                <form onSubmit={cadastrarSala}>
-                    <div className="modal-cadastro-sala-conteudo">
-                        <label htmlFor="nome-sala">Nome da sala</label>
-                        <input
-                            id="nome-sala"
-                            type="text"
-                            value={nome}
-                            onChange={(event) => setNome(event.target.value)}
-                            placeholder="Ex.: Laboratório de Informática"
-                            maxLength={120}
-                            required
-                            disabled={carregando}
-                        />
+      await onSalvo();
+      notificar(`${nome.trim()} adicionada.`);
+      onFechar();
+    } catch (error) {
+      setErro(mensagemErro(error, "Não foi possível cadastrar a sala."));
+      setCarregando(false);
+    }
+  }
 
-                        <div className="modal-cadastro-sala-grid">
-                            <div>
-                                <label htmlFor="predio-sala">Prédio</label>
-                                <select
-                                    id="predio-sala"
-                                    value={predio}
-                                    onChange={(event) => setPredio(event.target.value)}
-                                    required
-                                    disabled={carregando}
-                                >
-                                    <option value="1">Prédio 1</option>
-                                    <option value="2">Prédio 2</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label htmlFor="andar-sala">Andar</label>
-                                <select
-                                    id="andar-sala"
-                                    value={andar}
-                                    onChange={(event) => setAndar(event.target.value)}
-                                    required
-                                    disabled={carregando}
-                                >
-                                    <option value="0">Térreo</option>
-                                    <option value="1">1º andar</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {erro && (
-                            <div className="modal-cadastro-sala-erro" role="alert">
-                                {erro}
-                            </div>
-                        )}
-                    </div>
-
-                    <footer className="modal-cadastro-sala-footer">
-                        <button
-                            type="button"
-                            className="btn-cadastro-sala-cancelar"
-                            onClick={onClose}
-                            disabled={carregando}
-                        >
-                            Cancelar
-                        </button>
-
-                        <button
-                            type="submit"
-                            className="btn-cadastro-sala-salvar"
-                            disabled={carregando}
-                        >
-                            {carregando ? "Cadastrando..." : "Cadastrar sala"}
-                        </button>
-                    </footer>
-                </form>
-            </section>
+  return (
+    <Modal
+      tamanho="sm"
+      rotulo="Nova sala"
+      titulo="Adicionar sala"
+      descricao="A sala passa a fazer parte do catálogo e aparece em todos os inventários."
+      bloqueado={carregando}
+      onFechar={onFechar}
+      rodape={
+        <>
+          <button
+            type="button"
+            className="btn btn-secundario"
+            onClick={onFechar}
+            disabled={carregando}
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form={`${id}-form`}
+            className="btn btn-primario"
+            disabled={carregando}
+          >
+            {carregando ? "Adicionando…" : "Adicionar sala"}
+          </button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="pilha" onSubmit={cadastrar} noValidate>
+        <div className="campo">
+          <label htmlFor={`${id}-nome`} className="campo-rotulo">
+            Nome da sala
+          </label>
+          <input
+            id={`${id}-nome`}
+            type="text"
+            className="entrada"
+            value={nome}
+            onChange={(event) => setNome(event.target.value)}
+            placeholder="Ex.: Laboratório de Informática"
+            maxLength={120}
+            disabled={carregando}
+            required
+            autoFocus
+          />
         </div>
-    );
+
+        <div className="form-grade">
+          <div className="campo">
+            <label htmlFor={`${id}-predio`} className="campo-rotulo">
+              Prédio
+            </label>
+            <select
+              id={`${id}-predio`}
+              className="entrada"
+              value={predio}
+              onChange={(event) => trocarPredio(Number(event.target.value))}
+              disabled={carregando}
+            >
+              {PREDIOS.map((opcao) => (
+                <option key={opcao} value={opcao}>
+                  Prédio {opcao}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="campo">
+            <label htmlFor={`${id}-andar`} className="campo-rotulo">
+              Andar
+            </label>
+            <select
+              id={`${id}-andar`}
+              className="entrada"
+              value={andar}
+              onChange={(event) => setAndar(Number(event.target.value))}
+              disabled={carregando || andaresDisponiveis.length === 1}
+            >
+              {andaresDisponiveis.map((opcao) => (
+                <option key={opcao} value={opcao}>
+                  {rotuloAndar(opcao)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {erro && (
+          <p className="alerta alerta-erro" role="alert">
+            {erro}
+          </p>
+        )}
+      </form>
+    </Modal>
+  );
 }

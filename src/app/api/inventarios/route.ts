@@ -1,128 +1,49 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { lerCorpo, respostaErro, textoObrigatorio, textoOpcional } from "@/lib/api";
+import { listarInventarios } from "@/lib/inventarios";
 
-// GET: Listar todos os inventários
+// GET: listar inventários
 export async function GET() {
   try {
-    const inventarios = await sql`
-      WITH resumo AS (
-        SELECT
-          inventario_id,
-          COUNT(*)::INTEGER AS total_equipamentos,
-          COUNT(DISTINCT sala_id)::INTEGER AS total_salas_utilizadas
-        FROM registros
-        GROUP BY inventario_id
-      )
-
-      SELECT
-        i.id,
-        i.nome,
-        i.descricao,
-        i.status,
-        i.data_criacao,
-        i.data_finalizacao,
-
-        COALESCE(
-          r.total_equipamentos,
-          0
-        ) AS total_equipamentos,
-
-        COALESCE(
-          r.total_salas_utilizadas,
-          0
-        ) AS total_salas_utilizadas
-
-      FROM inventarios i
-
-      LEFT JOIN resumo r
-        ON r.inventario_id = i.id
-
-      ORDER BY i.data_criacao DESC, i.id DESC;
-    `;
-
-    return NextResponse.json(inventarios);
-
+    return NextResponse.json(await listarInventarios());
   } catch (error) {
     console.error("Erro ao listar inventários:", error);
-
-    return NextResponse.json(
-      {
-        erro: "Não foi possível carregar os inventários.",
-      },
-      { status: 500 }
-    );
+    return respostaErro("Não foi possível carregar os inventários.", 500);
   }
 }
 
-
-// POST: Criar um novo inventário
+// POST: criar inventário
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const corpo = await lerCorpo(request);
 
-    const { nome, descricao } = body;
-
-    // Validação do nome
-    if (
-      typeof nome !== "string" ||
-      !nome.trim() ||
-      nome.trim().length > 120
-    ) {
-      return NextResponse.json(
-        {
-          erro: "O nome é obrigatório e deve possuir até 120 caracteres.",
-        },
-        { status: 400 }
+    const nome = textoObrigatorio(corpo?.nome, 120);
+    if (!nome) {
+      return respostaErro(
+        "O nome é obrigatório e deve possuir até 120 caracteres.",
+        400
       );
     }
 
-    // Validação da descrição
-    if (
-      descricao !== undefined &&
-      descricao !== null &&
-      typeof descricao !== "string"
-    ) {
-      return NextResponse.json(
-        { erro: "A descrição deve ser um texto válido." },
-        { status: 400 }
-      );
+    const descricao = textoOpcional(corpo?.descricao, 1000);
+    if (descricao === undefined) {
+      return respostaErro("A descrição deve ter até 1000 caracteres.", 400);
     }
 
-    const resultado = await sql.query(
-      `
-        INSERT INTO inventarios (
-          nome,
-          descricao
-        )
-        VALUES ($1, $2)
-        RETURNING
-          id,
-          nome,
-          descricao,
-          status,
-          data_criacao,
-          data_finalizacao;
-      `,
-      [
-        nome.trim(),
-        descricao?.trim() || null,
-      ]
-    );
+    const [inventario] = await sql`
+      INSERT INTO inventarios (nome, descricao)
+      VALUES (${nome}, ${descricao})
+      RETURNING id, nome, descricao, status, data_criacao, data_finalizacao;
+    `;
 
     return NextResponse.json(
-      {
-        mensagem: "Inventário criado com sucesso!",
-        inventario: resultado[0],
-      },
+      { mensagem: "Inventário criado com sucesso!", inventario },
       { status: 201 }
     );
-
   } catch (error) {
     console.error("Erro ao criar inventário:", error);
-
-    return NextResponse.json(
-      { erro: "Erro interno ao criar inventário." },
-      { status: 500 }
-    );
+    return respostaErro("Erro interno ao criar inventário.", 500);
   }
 }
